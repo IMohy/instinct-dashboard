@@ -542,6 +542,17 @@ button { font: inherit; color: inherit; }
 .tbl td.num .n { color: var(--text); font-weight: 500; }
 .tbl td.num .u { color: var(--faint); font-size: var(--t-micro); margin-inline-start: 3px; letter-spacing: 0.04em; }
 
+
+/* a stream name is one clipped line beside its paused pill; the pill keeps its
+   width and the name takes the ellipsis, so nothing runs into the next column */
+.cell-name { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.cell-name > .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cell-name > .pill { flex: none; }
+
+/* the by-state card is narrow: a long state name wraps inside its own cell
+   instead of spilling over the counts beside it */
+.tbl.states td:first-child { white-space: normal; line-height: 1.3; padding-block: 6px; }
+
 .tbl td.clip > span {
   display: block;
   overflow: hidden;
