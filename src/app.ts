@@ -308,14 +308,18 @@ function applySort(table: HTMLTableElement): void {
     th.classList.toggle('desc', active && st!.dir === -1);
   });
   if (!st) return;
-  const rows = Array.from(body.rows);
-  rows.sort((a, b) => {
-    const av = sortValue(a.cells[st.col] as HTMLTableCellElement);
-    const bv = sortValue(b.cells[st.col] as HTMLTableCellElement);
-    if (typeof av === 'number' && typeof bv === 'number') return (av - bv) * st.dir;
-    return String(av).localeCompare(String(bv), getLang() === 'ar' ? 'ar' : 'en', { numeric: true }) * st.dir;
+  // grouped tables keep their group headings in separate bodies, so each group
+  // is ordered on its own instead of rows jumping between groups
+  Array.from(table.tBodies).forEach((section) => {
+    const rows = Array.from(section.rows);
+    rows.sort((a, b) => {
+      const av = sortValue(a.cells[st.col] as HTMLTableCellElement);
+      const bv = sortValue(b.cells[st.col] as HTMLTableCellElement);
+      if (typeof av === 'number' && typeof bv === 'number') return (av - bv) * st.dir;
+      return String(av).localeCompare(String(bv), getLang() === 'ar' ? 'ar' : 'en', { numeric: true }) * st.dir;
+    });
+    rows.forEach((r) => section.appendChild(r));
   });
-  rows.forEach((r) => body.appendChild(r));
 }
 
 function applyAllSorts(): void {
