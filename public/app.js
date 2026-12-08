@@ -12,6 +12,8 @@ const view = {
   paused: {},
   github: null,
   countdown: 30,
+  refresh: null,     // { since, until, phase } while a real refresh round trip is open
+  notice: null,      // { text, until } short-lived line in the freshness pill
   lastStates: {},    // slug -> state, to spot changes
   lastSignatures: {},
 };
@@ -36,9 +38,18 @@ async function getJson(url, options) {
 
 async function loadStatus() {
   try {
+    const previous = view.status && view.status.payload && view.status.payload.generated_at;
     view.status = await getJson('/api/status');
     view.paused = view.status.paused || {};
-    renderStatus();
+    const current = view.status.payload && view.status.payload.generated_at;
+    if (view.refresh && view.refresh.phase === 'waiting' && current && current !== view.refresh.since) {
+      // the producer answered: a genuinely new payload, not a re-render
+      view.refresh = null;
+      view.notice = { text: t('refreshDone'), until: Date.now() + 6000 };
+      view.lastSignatures = {};
+    }
+    if (previous !== current) renderStatus();
+    else renderFreshness();
   } catch (err) {
     if (String(err.message) !== 'signed out') {
       el('live-text').textContent = t('offline');
@@ -76,6 +87,21 @@ function renderFreshness() {
   const banner = el('banner');
   const payload = info && info.payload;
   const age = info ? info.age_seconds : null;
+  const button = el('refresh-btn');
+
+  if (view.refresh && view.refresh.phase === 'waiting') {
+    ring.className = 'live-ring busy';
+    text.textContent = t('refreshing');
+    if (button) { button.disabled = true; button.classList.add('busy'); }
+    return;
+  }
+  if (button) { button.disabled = false; button.classList.remove('busy'); }
+  if (view.notice && Date.now() < view.notice.until) {
+    text.textContent = view.notice.text;
+    ring.className = 'live-ring live';
+    return;
+  }
+  if (view.notice) view.notice = null;
 
   if (!payload) {
     ring.className = 'live-ring bad';
@@ -267,7 +293,7 @@ function renderStreams() {
 async function queueCommand(text) {
   const input = el('command-input');
   const send = el('command-send');
-  send.disabled = true;
+  if (send) send.disabled = true;
   try {
     const data = await getJson('/api/commands', {
       method: 'POST',
@@ -279,11 +305,24 @@ async function queueCommand(text) {
     view.lastSignatures.queue = '';
     renderQueue(true);
     loadCommands();
+    return data.command;
   } catch (err) {
     if (input) input.setAttribute('aria-invalid', 'true');
+    return null;
   } finally {
-    send.disabled = false;
+    if (send) send.disabled = false;
   }
+}
+
+// A real round trip: queue a refresh, let the runner collect and push, and watch
+// for a payload whose generated_at is not the one we had when the button was pressed.
+async function startRefresh() {
+  const since = view.status && view.status.payload ? view.status.payload.generated_at : null;
+  const command = await queueCommand('refresh');
+  if (!command) return;
+  view.refresh = { since, until: Date.now() + 150000, phase: 'waiting', id: command.id };
+  view.countdown = 2;
+  renderFreshness();
 }
 
 async function commandAction(id, action) {
@@ -435,6 +474,9 @@ document.querySelectorAll('[data-lang-switch]').forEach((btn) => {
   });
 });
 
+const refreshBtn = el('refresh-btn');
+if (refreshBtn) refreshBtn.addEventListener('click', startRefresh);
+
 const form = el('command-form');
 if (form) {
   form.addEventListener('submit', (ev) => {
@@ -447,6 +489,22 @@ if (form) {
 }
 
 function tick() {
+  if (view.refresh && view.refresh.phase === 'waiting') {
+    const cmd = view.commands.find((c) => c.id === view.refresh.id);
+    if (cmd && cmd.state === 'failed') {
+      view.refresh = null;
+      view.notice = { text: t('refreshNoRunner'), until: Date.now() + 8000 };
+      renderFreshness();
+      return;
+    }
+    if (Date.now() > view.refresh.until) {
+      view.refresh = null;
+      view.notice = { text: t('refreshNoAnswer'), until: Date.now() + 8000 };
+      renderFreshness();
+      return;
+    }
+    view.countdown = Math.min(view.countdown, 2);
+  }
   view.countdown -= 1;
   el('countdown').textContent = String(Math.max(0, view.countdown));
   if (view.countdown <= 0) {

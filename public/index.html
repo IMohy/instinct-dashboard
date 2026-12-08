@@ -94,7 +94,10 @@
       <div class="panel command-panel">
         <div class="panel-top">
           <h2 data-i18n="commandTitle">Commands</h2>
-          <span class="hint" data-i18n="commandHint"></span>
+          <button class="refresh-btn" type="button" id="refresh-btn">
+            <span class="refresh-icon" aria-hidden="true">⟳</span>
+            <span data-i18n="refreshNow">Refresh data</span>
+          </button>
         </div>
         <form class="command-form" id="command-form" autocomplete="off">
           <input id="command-input" name="command" type="text" maxlength="400" data-i18n-placeholder="commandPlaceholder" aria-label="command">

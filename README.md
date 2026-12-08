@@ -34,23 +34,46 @@ The server keeps the last payload and the command queue on disk, so a restart do
 ## Quick start
 
 ```bash
-git clone https://github.com/IMohy/instinct-dashboard.git
-cd instinct-dashboard
-
-# look at it first: the bundled example payload, no login
-DEMO=1 PORT=3000 node server.js
-# open http://localhost:3000
+npx --yes github:IMohy/instinct-dashboard
 ```
 
-Then run it for real:
+First boot generates a login password, a push token and a runner token, stores
+them in `~/.instinct-dashboard/state.json` (mode 600), prints the password once,
+and prints the exact command that pushes status with the token already in it. Open
+the URL it prints, sign in with that password, then run the push command it printed.
+
+Need the push command again later:
 
 ```bash
-cp .env.example .env        # fill in the required values
-set -a; . ./.env; set +a
-PORT=3000 node server.js
+npx --yes github:IMohy/instinct-dashboard connect
 ```
 
-No dependencies, no build step. Node 20 or newer (it uses `fetch` and `AbortSignal.timeout`).
+Docker, same thing with the state on a volume:
+
+```bash
+docker build -t instinct-dashboard . && docker run -p 3000:3000 -v dash:/data instinct-dashboard
+```
+
+The password and tokens are printed on first boot, so read them with
+`docker logs <container>`.
+
+From a clone, without npx:
+
+```bash
+git clone https://github.com/IMohy/instinct-dashboard.git && cd instinct-dashboard
+node bin/cli.js
+```
+
+**Handing this to an agent?** Give it [`SETUP.md`](SETUP.md): one command to push
+status, the payload schema, and what not to send. No configuration, no dashboard
+of settings.
+
+No dependencies, no build step. Node 20 or newer (it uses `fetch` and
+`AbortSignal.timeout`). Want the interface before connecting anything?
+
+```bash
+DEMO=1 PORT=3000 node server.js
+```
 
 ## Commands
 
@@ -240,6 +263,10 @@ public/login.html         the gate
 public/app.js             fetch, render, poll, animate
 public/i18n.js            Arabic and English dictionaries, plural rules, direction
 public/styles.css         cinematic dark, reduced-motion aware
+bin/cli.js                zero-config entry: generates secrets, prints the connect command
+SETUP.md                  what an agent needs: one push command plus the payload schema
+scripts/deploy-openship.mjs  one-command deploy to an OpenShip instance
+Dockerfile                node:22-alpine, state on a volume
 agent/collect_status.py   builds a payload from Instinct's record
 agent/push_status.mjs     posts a payload to /api/status
 agent/run_commands.mjs    drains the command queue
@@ -250,7 +277,34 @@ config/streams.example.json
 
 ## Deploying
 
-Any host that runs Node 20 works: a VM, a container, a PaaS. Put it behind TLS (the session cookie is marked `Secure` when the proxy sends `x-forwarded-proto: https`) and set the secrets in the environment. The stored payload and queue live in `DATA_DIR`; on an ephemeral filesystem the page falls back to "no data yet" after a restart until the next push, which is the honest thing to show.
+Any host that runs Node 20 works: a VM, a container, a PaaS. Put it behind TLS
+(the session cookie is marked `Secure` when the proxy sends
+`x-forwarded-proto: https`) and let the app generate its own secrets on first
+boot, or set them in the environment.
+
+Docker:
+
+```bash
+docker build -t instinct-dashboard . && docker run -d --restart unless-stopped \
+  -p 3000:3000 -v dash:/data --name dashboard instinct-dashboard
+```
+
+Your own OpenShip instance, one command:
+
+```bash
+OPENSHIP_URL=https://ops.example.com OPENSHIP_TOKEN=... \
+OPENSHIP_PROJECT=proj_xxxx OPENSHIP_DOMAIN=dashboard.example.com \
+node scripts/deploy-openship.mjs
+```
+
+It opens an upload session, ships this folder, starts a build bound to that
+domain on port 3000, and follows the build to its end. Set the four secrets as
+project environment variables first if you want to keep the generated ones from
+the container.
+
+The stored payload and command queue live in `DATA_DIR` (the state directory by
+default). On an ephemeral filesystem the page falls back to "no data yet" after a
+restart until the next push, which is the honest thing to show.
 
 Single instance only: state is in-process.
 

@@ -531,6 +531,12 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 422, { error: `command is longer than ${COMMAND_MAX_CHARS} characters` });
     }
     const now = new Date().toISOString();
+    // one refresh in flight at a time: pressing the button twice should not ask
+    // the producer twice
+    if (/^refresh$/i.test(text)) {
+      const pending = store.commands.find((c) => /^refresh$/i.test(c.text) && ['received', 'running'].includes(c.state));
+      if (pending) return sendJson(res, 200, { command: pending, deduped: true, paused: store.paused });
+    }
     const needs = DESTRUCTIVE_RE.test(text);
     const cmd = {
       id: newCommandId(),
