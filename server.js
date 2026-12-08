@@ -18,17 +18,40 @@ const REPOS = String(process.env.DASH_REPOS || '')
   .map((s) => s.trim())
   .filter(Boolean);
 const GH_TOKEN = String(process.env.GITHUB_TOKEN || '').trim();
+// Token the queue runner uses. Separate from the push token: pushing state in and
+// taking commands out are different capabilities.
+const RUNNER_TOKEN = String(process.env.DASH_RUNNER_TOKEN || '').trim();
 // DEMO=1 serves the bundled example payload with no login, so anyone can see the
 // interface before wiring a collector. Never leave it on for a real deployment.
 const DEMO = /^(1|true|yes)$/i.test(String(process.env.DEMO || '').trim());
 const DEMO_FILE = path.join(__dirname, 'demo', 'status.example.json');
+
+const COMMANDS_FILE = path.join(DATA_DIR, 'commands.json');
+const MAX_COMMANDS = 200;
+const COMMAND_MAX_CHARS = 400;
+
+// Anything that could destroy work, commit money or reach another person needs an
+// explicit confirmation in the UI before it can be picked up. This is a guard, not
+// an authority: it never decides what the command means, only that a human has to
+// look at it twice.
+const DESTRUCTIVE_RE = new RegExp(
+  '\\b(' + [
+    'delete', 'remove', 'drop', 'wipe', 'erase', 'reset', 'revert', 'rollback', 'revoke', 'rotate',
+    'force', 'overwrite', 'cancel', 'stop', 'kill', 'terminate', 'destroy', 'unpublish', 'archive',
+    'spend', 'pay', 'buy', 'order', 'refund', 'transfer', 'send', 'publish', 'deploy', 'merge',
+    'close', 'share', 'invite', 'rename', 'move', 'disable',
+  ].join('|') + ')\\b',
+  'i',
+);
 
 const COOKIE = 'dash_session';
 const SESSION_TTL = 30 * 24 * 3600; // seconds
 const MAX_BODY = 1024 * 1024;
 
 let state = { payload: null, received_at: null };
+let store = { commands: [], paused: {} };
 const loginFails = new Map(); // ip -> { count, until }
+const commandRate = new Map(); // ip -> [timestamps]
 
 let demoDelta = 0;
 
@@ -73,6 +96,63 @@ async function loadState() {
   } catch (err) {
     if (err.code !== 'ENOENT') console.error('[dashboard] could not read stored status:', err.message);
   }
+}
+
+async function loadStore() {
+  try {
+    const raw = await readFile(COMMANDS_FILE, 'utf8');
+    const parsed = JSON.parse(raw);
+    store = {
+      commands: Array.isArray(parsed.commands) ? parsed.commands : [],
+      paused: parsed.paused && typeof parsed.paused === 'object' ? parsed.paused : {},
+    };
+    const running = store.commands.filter((c) => c.state === 'running');
+    for (const cmd of running) {
+      // a restart loses whatever was mid-flight; say so instead of leaving it hanging
+      cmd.state = 'failed';
+      cmd.outcome = { message: 'interrupted by a restart', at: new Date().toISOString() };
+      cmd.updated_at = new Date().toISOString();
+    }
+    console.log('[dashboard] loaded %d commands', store.commands.length);
+  } catch (err) {
+    if (err.code !== 'ENOENT') console.error('[dashboard] could not read commands:', err.message);
+  }
+}
+
+async function saveStore() {
+  store.commands = store.commands.slice(0, MAX_COMMANDS);
+  try {
+    await mkdir(DATA_DIR, { recursive: true });
+    await writeFile(COMMANDS_FILE, JSON.stringify(store), 'utf8');
+  } catch (err) {
+    console.error('[dashboard] could not persist commands:', err.message);
+  }
+}
+
+function newCommandId() {
+  return 'cmd_' + crypto.randomBytes(6).toString('hex');
+}
+
+// Atomic claim: a command leaves 'received' exactly once, so nothing runs twice.
+function claimNext() {
+  const cmd = store.commands
+    .filter((c) => c.state === 'received')
+    .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))[0];
+  if (!cmd) return null;
+  const now = new Date().toISOString();
+  cmd.state = 'running';
+  cmd.claimed_at = now;
+  cmd.updated_at = now;
+  return cmd;
+}
+
+function commandRateOk(ip) {
+  const now = Date.now();
+  const hits = (commandRate.get(ip) || []).filter((t) => now - t < 60_000);
+  if (hits.length >= 10) return false;
+  hits.push(now);
+  commandRate.set(ip, hits);
+  return true;
 }
 
 async function saveState() {
@@ -353,6 +433,66 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, { ok: true, received_at: state.received_at });
   }
 
+  // ---- runner channel: the process that drains the queue carries its own token
+  const runnerMatch = pathname.match(
+    /^\/api\/(?:commands\/next|refresh|commands\/([A-Za-z0-9_-]+)\/result|streams\/([a-z0-9-]+)\/(pause|resume))$/,
+  );
+  if (runnerMatch) {
+    if (req.method !== 'POST') {
+      res.writeHead(405).end();
+      return;
+    }
+    if (!RUNNER_TOKEN || bearer(req) !== RUNNER_TOKEN) {
+      return sendJson(res, 401, { error: 'runner token required' });
+    }
+    if (pathname === '/api/refresh') {
+      ghCache.at = 0;
+      ghCache.data = null;
+      return sendJson(res, 200, { ok: true, refreshed_at: new Date().toISOString() });
+    }
+    if (pathname === '/api/commands/next') {
+      const cmd = claimNext();
+      if (!cmd) return sendJson(res, 200, { command: null });
+      await saveStore();
+      console.log('[dashboard] command claimed:', cmd.id, JSON.stringify(cmd.text).slice(0, 80));
+      return sendJson(res, 200, { command: cmd });
+    }
+    if (runnerMatch[1]) {
+      const cmd = store.commands.find((c) => c.id === runnerMatch[1]);
+      if (!cmd) return sendJson(res, 404, { error: 'no such command' });
+      if (['done', 'failed', 'routed', 'refused', 'canceled'].includes(cmd.state)) {
+        return sendJson(res, 409, { error: 'command already finished', state: cmd.state });
+      }
+      let body;
+      try {
+        body = JSON.parse(await readBody(req));
+      } catch {
+        return sendJson(res, 400, { error: 'invalid json' });
+      }
+      const next = String(body.state || '');
+      if (!['done', 'failed', 'routed', 'refused'].includes(next)) {
+        return sendJson(res, 422, { error: 'state must be done, failed, routed or refused' });
+      }
+      const now = new Date().toISOString();
+      cmd.state = next;
+      cmd.outcome = { message: String(body.message || '').slice(0, 400), at: now };
+      cmd.updated_at = now;
+      await saveStore();
+      console.log('[dashboard] command', cmd.id, '->', next);
+      return sendJson(res, 200, { ok: true, command: cmd });
+    }
+    const slug = runnerMatch[2];
+    const known = (state.payload?.streams || []).map((st) => st.slug);
+    if (!known.includes(slug)) {
+      return sendJson(res, 404, { error: 'no such stream', streams: known });
+    }
+    const now = new Date().toISOString();
+    if (runnerMatch[3] === 'pause') store.paused[slug] = now;
+    else delete store.paused[slug];
+    await saveStore();
+    return sendJson(res, 200, { ok: true, paused: store.paused });
+  }
+
   // everything below needs a session (unless DEMO mode is on)
   if (!authed && !DEMO) {
     if (pathname.startsWith('/api/')) return sendJson(res, 401, { error: 'sign in first' });
@@ -371,7 +511,69 @@ const server = http.createServer(async (req, res) => {
       received_at: state.received_at,
       server_time: new Date(now).toISOString(),
       age_seconds: age,
+      paused: store.paused,
     });
+  }
+
+  if (pathname === '/api/commands' && req.method === 'POST') {
+    if (!commandRateOk(clientIp(req))) {
+      return sendJson(res, 429, { error: 'too many commands, wait a minute' });
+    }
+    let body;
+    try {
+      body = JSON.parse(await readBody(req));
+    } catch {
+      return sendJson(res, 400, { error: 'invalid json' });
+    }
+    const text = String(body?.text || '').replace(/\s+/g, ' ').trim();
+    if (!text) return sendJson(res, 422, { error: 'command text is empty' });
+    if (text.length > COMMAND_MAX_CHARS) {
+      return sendJson(res, 422, { error: `command is longer than ${COMMAND_MAX_CHARS} characters` });
+    }
+    const now = new Date().toISOString();
+    const needs = DESTRUCTIVE_RE.test(text);
+    const cmd = {
+      id: newCommandId(),
+      text,
+      who: 'owner',
+      state: needs ? 'needs_confirmation' : 'received',
+      needs_confirmation: needs,
+      created_at: now,
+      updated_at: now,
+      claimed_at: null,
+      outcome: null,
+    };
+    store.commands.unshift(cmd);
+    await saveStore();
+    console.log('[dashboard] command queued:', cmd.id, cmd.state);
+    return sendJson(res, 201, { command: cmd, paused: store.paused });
+  }
+
+  if (pathname === '/api/commands' && req.method === 'GET') {
+    return sendJson(res, 200, {
+      commands: store.commands.slice(0, 60),
+      paused: store.paused,
+      server_time: new Date().toISOString(),
+    });
+  }
+
+  const cmdAction = pathname.match(/^\/api\/commands\/([A-Za-z0-9_-]+)\/(confirm|cancel)$/);
+  if (cmdAction && req.method === 'POST') {
+    const cmd = store.commands.find((c) => c.id === cmdAction[1]);
+    if (!cmd) return sendJson(res, 404, { error: 'no such command' });
+    if (['done', 'failed', 'routed', 'refused', 'canceled'].includes(cmd.state)) {
+      return sendJson(res, 409, { error: 'command already finished', state: cmd.state });
+    }
+    const now = new Date().toISOString();
+    if (cmdAction[2] === 'confirm') {
+      if (cmd.state !== 'needs_confirmation') return sendJson(res, 409, { error: 'nothing to confirm' });
+      cmd.state = 'received';
+    } else {
+      cmd.state = 'canceled';
+    }
+    cmd.updated_at = now;
+    await saveStore();
+    return sendJson(res, 200, { command: cmd });
   }
 
   if (pathname === '/api/github') {
@@ -390,6 +592,7 @@ const server = http.createServer(async (req, res) => {
   return serveStatic(req, res, pathname);
 });
 
+await loadStore();
 if (DEMO) await loadDemo();
 else await loadState();
 server.listen(PORT, '0.0.0.0', () => {
@@ -398,6 +601,7 @@ server.listen(PORT, '0.0.0.0', () => {
     `push ${PUSH_TOKEN ? 'enabled' : 'disabled'}`,
     `login ${DEMO ? 'bypassed (DEMO)' : PASS_HASH && SESSION_SECRET ? 'enabled' : 'MISSING'}`,
     `repos: ${REPOS.join(', ') || 'none'}`,
+    `runner ${RUNNER_TOKEN ? 'enabled' : 'disabled'}`,
   ];
   console.log(`[dashboard] ${bits.join(' · ')}`);
 });

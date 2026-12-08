@@ -1,24 +1,24 @@
-# Work dashboard
+# instinct-dashboard
 
 A small, self-hosted page that answers one question: **what is the agent doing right now, and where does each piece of work stand?**
 
-It is a status board, not a log viewer. One screen shows the streams of work in flight, what each one is waiting on, the open task list, recent activity, and how fresh all of it is. Everything it displays comes from a payload something pushes to it, plus a live GitHub panel.
+It is a status board, not a log viewer. One screen shows the streams of work in flight, what each one is waiting on, the open task list, recent activity, how fresh all of it is, and a command box whose results you can watch land.
 
-![Dashboard in English](docs/dashboard-en.png)
+![Dashboard in English](docs/dashboard-en.jpg)
 
-![Dashboard in Arabic](docs/dashboard-ar.png)
+![Dashboard in Arabic](docs/dashboard-ar.jpg)
 
 ## What it shows
 
 - **Freshness, permanently.** The header carries the age of the last payload. Past 20 minutes it turns amber, past an hour red, and a banner states that what is below is the last known state rather than the current one. If the push stops, the page says so instead of showing a cheerful stale screen.
-- **Work streams.** One card per stream: its state (working / waiting on a decision / quiet / stopped), the last line of what the agent reported about it, when it last moved, how many updates landed in the window, and up to two links.
+- **Work signal.** An hourly curve of how much moved in the window, so a burst or a gap is visible at a glance.
 - **Counters.** Working now, waiting on you, open todos, updates in the window.
-- **Hourly timeline.** A bar per hour over the window, so a burst or a gap is visible at a glance.
-- **Open todos.** Titles and how long each has been open.
-- **Recent activity.** A merged feed of the agent's updates and the user's own messages, newest first.
+- **Work streams.** One card per stream: state (working / waiting on a decision / quiet / stopped) as a pill that never needs a hover, the last line the agent reported about it, when it last moved, update count, up to two links, and a pause control.
+- **Commands.** A box to type an instruction, and a queue that shows each one move through received, running, done or failed, with the outcome in the page. See [Commands](#commands).
+- **Open todos and recent activity.** Titles and ages; a merged feed of the agent's updates and your own messages, newest first.
 - **GitHub, live.** Recent commits and open PR counts, read from the GitHub API on each load (60s cache), so repo activity stays current even if the push layer goes quiet.
-- **Arabic and English.** Both ship in the page with a switch in the header. Direction, layout, plural rules and relative times all follow the language.
-- **Motion that means something.** Counters count up, cards enter in sequence, a stream flashes when its state changes. All of it is off under `prefers-reduced-motion`, because this is a page people leave open on a second screen.
+- **Arabic and English.** Both ship in the page with a switch in the header. Direction, layout, plural rules and relative times follow the language; `?lang=ar` or `?lang=en` pins one per link.
+- **Motion that means something.** Panels rise once, the curve draws in, a stream flashes when its state changes, new commands slide in. Numbers never count up: a figure changes in one step so it is never unreadable while it updates. Everything switches off under `prefers-reduced-motion`.
 
 Empty layers say "no data". Nothing is filled in with a placeholder.
 
@@ -29,15 +29,15 @@ Two layers, never blended:
 1. **Pushed state.** Something you write (a script, a cron job, an agent) builds a JSON payload and `POST`s it to `/api/status` with a bearer token. Every payload carries `generated_at`. The page keeps showing that age forever, so a stalled producer is visible rather than invisible.
 2. **Live repo activity.** `GET /api/github` asks GitHub directly for the repos in `DASH_REPOS`.
 
-The server keeps the last payload in memory and on disk, so a restart does not blank the page.
+The server keeps the last payload and the command queue on disk, so a restart does not blank the page or lose a queued instruction. A command that was mid-flight when the server restarted is marked failed with "interrupted by a restart" rather than left hanging.
 
 ## Quick start
 
 ```bash
-git clone https://github.com/IMohy/work-dashboard.git
-cd work-dashboard
+git clone https://github.com/IMohy/instinct-dashboard.git
+cd instinct-dashboard
 
-# look at it first, with the bundled example payload and no login
+# look at it first: the bundled example payload, no login
 DEMO=1 PORT=3000 node server.js
 # open http://localhost:3000
 ```
@@ -45,14 +45,101 @@ DEMO=1 PORT=3000 node server.js
 Then run it for real:
 
 ```bash
-cp .env.example .env        # fill in the four required values
+cp .env.example .env        # fill in the required values
 set -a; . ./.env; set +a
 PORT=3000 node server.js
 ```
 
 No dependencies, no build step. Node 20 or newer (it uses `fetch` and `AbortSignal.timeout`).
 
-Log in at `/login` with the password whose hash is in `DASH_PASS_HASH`. A session cookie keeps you signed in for 30 days on that device.
+## Commands
+
+The command box is a small queue, not a remote shell. Every command is recorded, claimed once, and its outcome written back to the page.
+
+```
+you type  ->  POST /api/commands        state: received (or needs_confirmation)
+runner    ->  POST /api/commands/next    atomically claims it  ->  running
+runner    ->  POST /api/commands/<id>/result                    ->  done | failed | routed | refused
+```
+
+| state | meaning |
+| --- | --- |
+| `needs_confirmation` | the text matched a destructive verb (delete, cancel, send, deploy, spend, ...); it cannot be claimed until you press Confirm in the page |
+| `received` | queued, waiting for a runner |
+| `running` | claimed by a runner; it can never be claimed again |
+| `done` | executed, with the outcome shown |
+| `failed` | the runner could not do it, with the reason shown |
+| `routed` | handed to the agent through your own message channel |
+| `refused` | the runner declined it |
+| `canceled` | you canceled it before a runner picked it up |
+
+Two properties matter more than the rest:
+
+- **Never executed twice.** Only a `received` command can be claimed, and the claim is a single atomic state change on the server, so two runners racing cannot both take it.
+- **Nothing destructive runs on one click.** Anything that could delete work, spend money, or reach another person stops at `needs_confirmation` until you confirm the exact text you typed.
+
+### The runner
+
+`agent/run_commands.mjs` drains the queue:
+
+```bash
+DASH_URL=https://your-host.example DASH_RUNNER_TOKEN=... node agent/run_commands.mjs
+```
+
+One pass by default, so cron, a systemd timer or whatever already ticks in your setup can own it. `LOOP=1` keeps it running.
+
+It only does things that cannot destroy work:
+
+- `pause <stream>` / `resume <stream>`: the stream is marked paused in the page and its card is dimmed
+- `refresh`: drops the server's GitHub cache so the live panel re-reads; with `REFRESH_CMD` set it also runs your collector and pushes a fresh payload
+
+Everything else is routed, never executed by the runner. `ROUTE_CMD` receives the command text on stdin, so point it at whatever delivers messages for you:
+
+```bash
+ROUTE_CMD='tee -a ~/dashboard-inbox.log'
+ROUTE_CMD='tools agent_message send --to "$AGENT_ID" --message-stdin'
+```
+
+If `ROUTE_CMD` is unset, the command is marked failed and printed to the runner log, so nothing is silently swallowed.
+
+### Command endpoints
+
+| endpoint | auth | does |
+| --- | --- | --- |
+| `POST /api/commands` | session | queue a command (`{"text": "..."}`, max 400 chars, 10 per minute) |
+| `GET /api/commands` | session | queue, newest first, plus the paused set |
+| `POST /api/commands/<id>/confirm` | session | release a `needs_confirmation` command |
+| `POST /api/commands/<id>/cancel` | session | cancel before a runner claims it |
+| `POST /api/commands/next` | runner token | claim the oldest `received` command, or `{command: null}` |
+| `POST /api/commands/<id>/result` | runner token | write the outcome back |
+| `POST /api/streams/<slug>/pause` `.../resume` | runner token | mark a known stream paused |
+| `POST /api/refresh` | runner token | drop the GitHub cache |
+
+## Access
+
+Every route and every API needs a session, except:
+
+- `POST /api/status`, which authenticates with the push bearer token
+- the runner endpoints above, which authenticate with the runner token
+- `/healthz`, which returns `{"ok":true}`
+- `/login` plus the two assets it needs (`/i18n.js`, `/styles.css`)
+
+A command is never an unauthenticated write: the intake, confirm and cancel endpoints all sit behind the session, and the claim/result endpoints sit behind a separate token that the browser never sees.
+
+The session is an HMAC-signed, `HttpOnly`, `SameSite=Lax` cookie, marked `Secure` when the request arrived over HTTPS. The password is checked against a scrypt hash, never stored in the clear. Six failed attempts from one address lock that address out for 15 minutes.
+
+`DEMO=1` bypasses the gate entirely so the interface can be previewed without configuration. Never leave it on for a real deployment.
+
+## Privacy: what a payload should and should not carry
+
+This is a board that shows work in progress, so it belongs behind a login and it should carry conclusions rather than raw material. The bundled collector is strict about this, and anything you write yourself should follow the same rules:
+
+- stream names describe the **work**, never the agent, session or person;
+- one plain line per stream, not a report body;
+- no URLs inside text; links travel as separate allow-listed entries, at most two per stream;
+- no tokens, vault links, message ids, agent ids, project/deployment ids, file paths, or long opaque strings.
+
+The page never renders raw report bodies. If you build your own producer, treat redaction as its job: the dashboard will display whatever you send it.
 
 ## Pushing state
 
@@ -72,16 +159,15 @@ Only `generated_at` is required. Every other field is optional, and missing piec
 ```jsonc
 {
   "generated_at": "2026-01-01T09:00:00Z",   // required, ISO 8601
-  "window_hours": 8,                          // how far back counts and the timeline reach
+  "window_hours": 8,                          // how far back counts and the curve reach
   "counts": { "working": 2, "waiting": 1, "streams": 4, "open_todos": 3, "updates": 23 },
   "streams": [
     {
-      "slug": "billing-api",                  // stable id, used to spot state changes
+      "slug": "billing-api",                  // stable id, used to spot state changes and to pause
       "name": "Billing API",                  // short, human, about the work (not the agent)
       "state": "working",                     // working | waiting | quiet | stopped
       "last_active": "2026-01-01T08:52:00Z",
       "summary": "Migration runs clean on staging, now wiring the refund endpoint.",
-      "topic": "api",                         // optional; one of code, tests, deploy, access, api, design, docs
       "links": [{ "label": "acme/billing", "url": "https://github.com/acme/billing" }],
       "updates_window": 4
     }
@@ -98,29 +184,6 @@ Only `generated_at` is required. Every other field is optional, and missing piec
 `summary` and `activity[].text` are written by whoever produces the payload, so they appear in whatever language that producer writes. Everything else (states, relative times, labels, direction) is translated by the page.
 
 See `demo/status.example.json` for a complete example.
-
-## Access
-
-Every route and every API needs a session, except:
-
-- `POST /api/status`, which authenticates with the push bearer token instead
-- `/healthz`, which returns `{"ok":true}`
-- `/login` plus the two assets it needs (`/i18n.js`, `/styles.css`)
-
-The session is an HMAC-signed, `HttpOnly`, `SameSite=Lax` cookie, marked `Secure` when the request arrived over HTTPS. The password is checked against a scrypt hash, never stored in the clear. Six failed attempts from one address lock that address out for 15 minutes.
-
-`DEMO=1` bypasses the gate entirely so the interface can be previewed without configuration. Never leave it on for a real deployment.
-
-## Privacy: what a payload should and should not carry
-
-This is a board that shows work in progress, so it belongs behind a login and it should carry conclusions rather than raw material. The bundled collector is strict about this, and anything you write yourself should follow the same rules:
-
-- stream names describe the **work**, never the agent, session or person;
-- one plain line per stream, not a report body;
-- no URLs inside text; links travel as separate allow-listed entries, at most two per stream;
-- no tokens, vault links, message ids, agent ids, project/deployment ids, file paths, or long opaque strings.
-
-The page never renders raw report bodies. If you build your own producer, treat redaction as its job: the dashboard will display whatever you send it.
 
 ## The bundled collector (optional)
 
@@ -139,7 +202,7 @@ DASH_URL=https://your-host.example DASH_TOKEN=... node agent/push_status.mjs /tm
 | `DASH_PARENT_AGENT` | agent id whose transcript holds the activity feed; auto-detected from the main agent when unset |
 | `DASH_SELF_AGENT` | the collector's own agent id, so its own reports are counted |
 | `DASH_WINDOW_HOURS` | default 8 |
-| `DASH_UTC_OFFSET` | hours offset used for the hourly timeline labels, default 0 |
+| `DASH_UTC_OFFSET` | hours offset used for the hourly curve labels, default 0 |
 | `DASH_LINK_HOSTS` | comma-separated host allow-list for links, default `github.com,files.instinct.com` |
 | `OUT_PATH` | default `/tmp/status.json` |
 
@@ -149,41 +212,45 @@ DASH_URL=https://your-host.example DASH_TOKEN=... node agent/push_status.mjs /tm
 | --- | --- |
 | `PORT` | listen port, default 3000 |
 | `DASH_PUSH_TOKEN` | bearer token required by `POST /api/status`; empty disables pushes |
+| `DASH_RUNNER_TOKEN` | bearer token for the runner endpoints; empty disables the queue runner |
 | `DASH_PASS_HASH` | `scrypt:N:r:p:salt_b64:hash_b64` for the login password; empty disables login |
 | `DASH_SESSION_SECRET` | HMAC key for session cookies |
 | `DASH_REPOS` | comma-separated `owner/repo` for the live GitHub panel |
 | `GITHUB_TOKEN` | optional; only needed to read private repos |
-| `DATA_DIR` | where the last payload is persisted, default `./data` |
+| `DATA_DIR` | where the last payload and the queue are kept, default `./data` |
 | `DEMO` | `1` serves the example payload with no login; local preview only |
 
-Generate the two secrets:
+Generate the secrets:
 
 ```bash
 node -e "const c=require('crypto');const s=c.randomBytes(16);
 const h=c.scryptSync(process.argv[1],s,64,{N:16384,r:8,p:1});
 console.log(['scrypt',16384,8,1,s.toString('base64'),h.toString('base64')].join(':'))" 'your password'
 
-node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
+node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"   # session secret
+node -e "console.log(require('crypto').randomBytes(24).toString('base64url'))"   # push or runner token
 ```
 
 ## Layout
 
 ```
-server.js                 zero-dependency Node server: gate, static assets, /api/status, /api/github
+server.js                 zero-dependency Node server: gate, static assets, push API, command queue, GitHub panel
 public/index.html         the board
 public/login.html         the gate
 public/app.js             fetch, render, poll, animate
 public/i18n.js            Arabic and English dictionaries, plural rules, direction
-public/styles.css         dark, amber, reduced-motion aware
+public/styles.css         cinematic dark, reduced-motion aware
 agent/collect_status.py   builds a payload from Instinct's record
 agent/push_status.mjs     posts a payload to /api/status
+agent/run_commands.mjs    drains the command queue
 demo/status.example.json  a full example payload
+demo/github.example.json  example repo panel data
 config/streams.example.json
 ```
 
 ## Deploying
 
-Any host that runs Node 20 works: a VM, a container, a PaaS. Put it behind TLS (the session cookie is marked `Secure` when the proxy sends `x-forwarded-proto: https`) and set the four secrets in the environment. The stored payload lives in `DATA_DIR`; on an ephemeral filesystem the page falls back to "no data yet" after a restart until the next push, which is the honest thing to show.
+Any host that runs Node 20 works: a VM, a container, a PaaS. Put it behind TLS (the session cookie is marked `Secure` when the proxy sends `x-forwarded-proto: https`) and set the secrets in the environment. The stored payload and queue live in `DATA_DIR`; on an ephemeral filesystem the page falls back to "no data yet" after a restart until the next push, which is the honest thing to show.
 
 Single instance only: state is in-process.
 

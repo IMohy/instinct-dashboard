@@ -1,9 +1,9 @@
 {
-  "name": "work-dashboard",
+  "name": "instinct-dashboard",
   "private": true,
-  "version": "2.0.0",
+  "version": "2.1.0",
   "type": "module",
-  "description": "A small self-hosted dashboard that shows what an agent is doing, where each stream of work stands, and how fresh the data is.",
+  "description": "A small self-hosted dashboard that shows what an agent is doing, where each stream of work stands, how fresh the data is, and what happened to the commands you typed.",
   "engines": {
     "node": ">=20"
   },
