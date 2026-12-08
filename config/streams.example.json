@@ -1,0 +1,5 @@
+[
+  { "match": ["marketing", "website"], "slug": "marketing-site", "name": "Marketing site" },
+  { "match": ["billing", "payments"], "slug": "billing-api", "name": "Billing API" },
+  { "match": ["deploy", "infra", "hosting"], "slug": "deploy", "name": "Deploy pipeline" }
+]

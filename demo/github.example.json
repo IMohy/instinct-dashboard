@@ -1,0 +1,25 @@
+{
+  "demo": true,
+  "fetched_at": "2026-01-01T09:00:00Z",
+  "repos": [
+    {
+      "repo": "acme/site",
+      "open_prs": 2,
+      "error": null,
+      "commits": [
+        { "sha": "a1b2c3d", "message": "Rebuild the pricing section", "date": "2026-01-01T08:56:00Z" },
+        { "sha": "9f8e7d6", "message": "Add plan comparison table", "date": "2026-01-01T07:40:00Z" },
+        { "sha": "5c4b3a2", "message": "Tighten the hero spacing", "date": "2026-01-01T06:12:00Z" }
+      ]
+    },
+    {
+      "repo": "acme/billing",
+      "open_prs": 0,
+      "error": null,
+      "commits": [
+        { "sha": "0d9c8b7", "message": "Refund endpoint scaffold", "date": "2026-01-01T08:50:00Z" },
+        { "sha": "7e6d5c4", "message": "Migration for invoice credits", "date": "2026-01-01T05:05:00Z" }
+      ]
+    }
+  ]
+}

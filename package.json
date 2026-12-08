@@ -1,0 +1,15 @@
+{
+  "name": "work-dashboard",
+  "private": true,
+  "version": "2.0.0",
+  "type": "module",
+  "description": "A small self-hosted dashboard that shows what an agent is doing, where each stream of work stands, and how fresh the data is.",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "build": "node -e \"console.log('static assets, no build step')\""
+  },
+  "license": "MIT"
+}
