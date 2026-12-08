@@ -972,7 +972,8 @@ button.mini:focus-visible,
 
   /* the floating bar sits 10px off the edge and its active plate lifts 12px,
      so the page needs room for the whole object plus a little air on every route */
-  body { padding-bottom: calc(112px + env(safe-area-inset-bottom, 0px)); }
+  /* the band is 16 + 56 + 12 = 84 tall, plus the phone's safe area */
+  body { padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
   main { padding-bottom: 8px; }
 
   /* the shell is a two-column grid with min-height:100vh on desktop. Stacked
@@ -1006,27 +1007,32 @@ button.mini:focus-visible,
   /* the bar floats off the page edge as a pill, and the current tab lifts out
      of it as its own stamped plate: lift, ink rule, hard shadow, heavier label
      and a terracotta foot. Position and weight carry it, not colour alone. */
+  /* The bar is a band of its own, not a floating object. It is opaque paper
+     with a rule on top and a soft shadow rising from it, the page reserves its
+     full height so nothing ever scrolls underneath, and the current tab is a
+     plate that lifts inside the band. */
   .tabs {
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
     align-items: end;
     gap: 2px;
     position: fixed;
-    inset-inline: 12px;
-    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    inset-inline: 0;
+    bottom: 0;
     z-index: 40;
-    padding: 11px 6px 8px;
-    background: color-mix(in oklab, var(--surface) 94%, transparent);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--pill-radius);
-    box-shadow: var(--sh-2);
-    backdrop-filter: blur(10px);
+    padding: 16px 8px calc(12px + env(safe-area-inset-bottom, 0px));
+    background: var(--surface);
+    border-top: 1px solid var(--line-strong);
+    border-radius: 0;
+    box-shadow: 0 -18px 40px -34px rgba(20, 20, 19, 0.55);
+    backdrop-filter: none;
   }
   .tab {
+    position: relative;
     display: flex;
     flex-direction: column;
     align-items: center;
-    justify-content: flex-end;
+    justify-content: center;
     gap: 3px;
     min-width: 0;
     min-height: 50px;
@@ -1050,11 +1056,9 @@ button.mini:focus-visible,
   .tab:hover { background: var(--surface-2); color: var(--text); }
   .tab:active { transform: translateY(1px); box-shadow: none; }
   .tab.active {
-    transform: translateY(-12px);
-    min-height: 54px;
-    justify-content: center;
-    padding: 10px 4px 10px;
-    background: var(--surface);
+    transform: translateY(-6px);
+    min-height: 56px;
+    background: var(--surface-2);
     border-color: var(--text);
     box-shadow: var(--sh-1);
     color: var(--text);
@@ -1071,7 +1075,6 @@ button.mini:focus-visible,
     border-radius: 2px;
     background: var(--accent-strong);
   }
-  .tab { position: relative; }
   .tab-ico svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; }
   .tab.active { color: var(--accent); background: var(--accent-soft); }
   .tab-count:empty { display: none; }
