@@ -11,6 +11,11 @@ const DICT: Record<Lang, Dict> = {
     dir: 'rtl',
     brand: 'لوحة الشغل',
     nav: {
+      tabOverview: 'نظرة',
+      tabStreams: 'خطوط',
+      tabTodos: 'مهام',
+      tabCommands: 'أوامر',
+      tabActivity: 'الحركة',
       overview: 'نظرة عامة',
       streams: 'خطوط الشغل',
       todos: 'التاسكات',
@@ -167,6 +172,11 @@ const DICT: Record<Lang, Dict> = {
     dir: 'ltr',
     brand: 'Work dashboard',
     nav: {
+      tabOverview: 'Overview',
+      tabStreams: 'Streams',
+      tabTodos: 'Todos',
+      tabCommands: 'Commands',
+      tabActivity: 'Activity',
       overview: 'Overview',
       streams: 'Work streams',
       todos: 'Todos',

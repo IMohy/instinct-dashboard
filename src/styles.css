@@ -970,7 +970,7 @@ button.mini:focus-visible,
   .card-head { flex-wrap: wrap; }
   .title-doodle svg { width: 92px; }
 
-  body { padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px)); }
+  body { padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
 
   /* the shell is a two-column grid with min-height:100vh on desktop. Stacked
      on a phone, its auto rows stretch to fill that height, which turned the
@@ -987,7 +987,7 @@ button.mini:focus-visible,
     align-items: center;
     gap: 10px;
     padding: 9px 12px;
-    background: var(--surface-1);
+    background: var(--surface);
     border-bottom: 1px solid var(--line);
   }
   .side-brand { flex: 1 1 auto; min-width: 0; }
@@ -1000,34 +1000,75 @@ button.mini:focus-visible,
   .theme-btn .sw-name { display: none; }
   .lang-btn, .signout { min-height: 30px; padding: 0 8px; font-size: var(--t-micro); }
 
+  /* the bar floats off the page edge as a pill, and the current tab lifts out
+     of it as its own stamped plate: lift, ink rule, hard shadow, heavier label
+     and a terracotta foot. Position and weight carry it, not colour alone. */
   .tabs {
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
+    align-items: end;
+    gap: 2px;
     position: fixed;
-    inset-inline: 0;
-    bottom: 0;
+    inset-inline: 12px;
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
     z-index: 40;
-    padding: 6px 4px calc(6px + env(safe-area-inset-bottom, 0px));
-    background: color-mix(in oklab, var(--surface-1) 92%, transparent);
+    padding: 11px 6px 8px;
+    background: color-mix(in oklab, var(--surface) 94%, transparent);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--pill-radius);
+    box-shadow: var(--sh-2);
     backdrop-filter: blur(10px);
-    border-top: 1px solid var(--line);
   }
   .tab {
     display: flex;
     flex-direction: column;
     align-items: center;
+    justify-content: flex-end;
     gap: 3px;
     min-width: 0;
-    min-height: 46px;
-    padding: 5px 2px;
-    border-radius: var(--radius-sm);
+    min-height: 50px;
+    padding: 7px 2px 5px;
+    background: none;
+    border: 1px solid transparent;
+    border-radius: var(--radius);
+    box-shadow: none;
     text-decoration: none;
     color: var(--faint);
     font-size: 9px;
     letter-spacing: 0;
-    overflow: hidden;
+    transition: transform var(--dur-quick) var(--ease-standard), box-shadow var(--dur-quick) var(--ease-standard),
+      background-color var(--dur-quick) var(--ease-standard);
   }
-  .tab > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tab .tab-ico { display: grid; place-items: center; color: inherit; }
+  .tab .tab-ico svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+  .tab .tab-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tab .tab-count { font-family: var(--font-num); font-size: 9px; line-height: 1; color: inherit; opacity: 0.75; }
+  .tab .tab-count:empty { display: none; }
+  .tab:hover { background: var(--surface-2); color: var(--text); }
+  .tab:active { transform: translateY(1px); box-shadow: none; }
+  .tab.active {
+    transform: translateY(-12px);
+    min-height: 54px;
+    justify-content: center;
+    padding: 10px 4px 10px;
+    background: var(--surface);
+    border-color: var(--text);
+    box-shadow: var(--sh-1);
+    color: var(--text);
+  }
+  .tab.active .tab-ico { color: var(--accent-strong); }
+  .tab.active .tab-label { color: var(--text); font-weight: 700; }
+  .tab.active .tab-count { opacity: 1; color: var(--text); }
+  .tab.active::after {
+    content: '';
+    position: absolute;
+    inset-inline: 30%;
+    bottom: -1px;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--accent-strong);
+  }
+  .tab { position: relative; }
   .tab-ico svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; }
   .tab.active { color: var(--accent); background: var(--accent-soft); }
   .tab-count:empty { display: none; }
