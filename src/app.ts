@@ -658,7 +658,7 @@ function renderUsage() {
   const end = endIso ? Date.parse(endIso) : null;
   const leftParts = end !== null && Number.isFinite(end) ? dayLeft(end - Date.now()) : null;
 
-  if (hint) hint.textContent = readIso ? t('readIso', { when: agoFromIso(readIso) }) : '';
+  if (hint) hint.textContent = readIso ? t('asOf', { when: agoFromIso(readIso) }) : '';
 
   const remaining = typeof usage.percent_remaining === 'number'
     ? Math.max(0, Math.min(100, Math.round(usage.percent_remaining)))
