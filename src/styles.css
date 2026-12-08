@@ -978,7 +978,10 @@ button.mini:focus-visible,
      so the page needs room for the whole object plus a little air on every route */
   /* the band is 16 + 56 + 12 = 84 tall, plus the phone's safe area */
   body { padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
-  main { padding-bottom: 8px; }
+  /* the body box is height:100%, so its padding sits at the fold and the
+     overflowing content runs past it; the clearance has to live on the
+     content wrapper that actually ends after the last card */
+  main, .main { padding-bottom: calc(112px + env(safe-area-inset-bottom, 0px)); }
 
   /* the shell is a two-column grid with min-height:100vh on desktop. Stacked
      on a phone, its auto rows stretch to fill that height, which turned the
