@@ -21,6 +21,11 @@
 // If no ROUTE_CMD is set, the command is marked failed and the text is printed
 // here, so it is never silently swallowed.
 
+/** @typedef {import('../shared/types.ts').Command} Command */
+/** @typedef {{ status: number, json: Record<string, unknown> | null, text: string }} ApiResult */
+/** @typedef {{ code: number | null, out: string }} ShellResult */
+/** @typedef {{ state: string, message: string }} Outcome */
+
 const base = (process.env.DASH_URL || '').replace(/\/+$/, '');
 const token = process.env.DASH_AGENT_TOKEN || process.env.DASH_RUNNER_TOKEN || '';
 const routeCmd = process.env.ROUTE_CMD || '';
@@ -36,17 +41,23 @@ const headers = {
   'content-type': 'application/json',
 };
 
+/** @returns {Promise<string | null>} */
 async function stateStamp() {
   try {
     const res = await fetch(base + '/api/state', { headers, signal: AbortSignal.timeout(15000) });
     if (!res.ok) return null;
+    /** @type {Record<string, unknown>} */
     const json = await res.json();
-    return json && json.generated_at ? json.generated_at : null;
+    return typeof json.generated_at === 'string' ? json.generated_at : null;
   } catch {
     return null;
   }
 }
 
+/** @param {string} method
+ *  @param {string} path
+ *  @param {unknown} [body]
+ *  @returns {Promise<ApiResult>} */
 async function call(method, path, body) {
   const res = await fetch(base + path, {
     method,
@@ -55,15 +66,20 @@ async function call(method, path, body) {
     signal: AbortSignal.timeout(20000),
   });
   const text = await res.text();
+  /** @type {Record<string, unknown> | null} */
   let json = null;
   try { json = text ? JSON.parse(text) : null; } catch { /* not json */ }
   return { status: res.status, json, text };
 }
 
+/** @param {string} name @returns {string} */
 function slugify(name) {
   return String(name).toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
 }
 
+/** @param {string} command
+ *  @param {string} [stdin]
+ *  @returns {Promise<ShellResult>} */
 function runShell(command, stdin) {
   return new Promise((resolve) => {
     import('node:child_process').then(({ spawn }) => {
@@ -79,6 +95,7 @@ function runShell(command, stdin) {
   });
 }
 
+/** @param {Command} cmd @returns {Promise<Outcome>} */
 async function execute(cmd) {
   const text = String(cmd.text || '').trim();
 
@@ -86,11 +103,12 @@ async function execute(cmd) {
   const resume = text.match(/^(?:resume|unpause|continue)\s+(.+)$/i);
 
   if (pause || resume) {
-    const slug = slugify((pause || resume)[1]);
+    const slug = slugify((pause ?? resume)?.[1] ?? '');
     const path = `/api/streams/${encodeURIComponent(slug)}/${pause ? 'pause' : 'resume'}`;
     const res = await call('POST', path);
     if (res.status !== 200) {
-      const known = res.json && res.json.streams ? ` (known: ${res.json.streams.join(', ')})` : '';
+      const streams = res.json && Array.isArray(res.json.streams) ? /** @type {string[]} */ (res.json.streams) : null;
+      const known = streams ? ` (known: ${streams.join(', ')})` : '';
       return { state: 'failed', message: `could not ${pause ? 'pause' : 'resume'} ${slug}${known}` };
     }
     return { state: 'done', message: `${pause ? 'paused' : 'resumed'} ${slug}` };
@@ -121,20 +139,22 @@ async function execute(cmd) {
   return { state: 'routed', message: 'handed to the agent' };
 }
 
+/** @returns {Promise<number>} */
 async function pass() {
   const claim = await call('POST', '/api/commands/next');
   if (claim.status !== 200) {
     console.error('[runner] could not claim:', claim.status, claim.text.slice(0, 200));
     return 0;
   }
-  if (!claim.json || !claim.json.command) return 0;
-  const cmd = claim.json.command;
+  const cmd = /** @type {Command | undefined} */ (claim.json ? claim.json.command : undefined);
+  if (!cmd) return 0;
   console.log(`[runner] ${cmd.id}: ${cmd.text}`);
   let result;
   try {
     result = await execute(cmd);
   } catch (err) {
-    result = { state: 'failed', message: String(err.message || err).slice(0, 200) };
+    const message = err instanceof Error ? err.message : String(err);
+    result = { state: 'failed', message: message.slice(0, 200) };
   }
   const done = await call('POST', `/api/commands/${encodeURIComponent(cmd.id)}/result`, result);
   if (done.status !== 200) {

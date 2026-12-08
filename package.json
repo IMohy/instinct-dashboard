@@ -1,16 +1,18 @@
 {
   "name": "instinct-dashboard",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "type": "module",
   "description": "A self-hosted dashboard that shows what an agent is doing, where each stream of work stands, how fresh the data is, and what happened to the commands you typed. One command to run, one command to connect an agent.",
   "engines": {
     "node": ">=20"
   },
   "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit",
     "start": "node bin/cli.js",
     "connect": "node bin/cli.js connect",
-    "deploy:openship": "node scripts/deploy-openship.mjs",
-    "build": "node -e \"console.log('static assets, no build step')\""
+    "deploy:openship": "node scripts/deploy-openship.mjs"
   },
   "license": "MIT",
   "bin": {
@@ -18,7 +20,7 @@
   },
   "files": [
     "bin/",
-    "public/",
+    "dist/",
     "agent/",
     "demo/",
     "config/",
@@ -27,5 +29,10 @@
     "SETUP.md",
     "README.md",
     "LICENSE"
-  ]
+  ],
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^5.9.3",
+    "vite": "^6.4.6"
+  }
 }

@@ -21,7 +21,15 @@ if (!token) {
 }
 
 const body = await readFile(file, 'utf8');
-JSON.parse(body); // fail fast on malformed payload
+
+// The collector's output is checked against the same contract the page renders,
+// so a wrong field name fails here instead of drawing an empty card.
+/** @type {import('../shared/types.ts').StatusPayload} */
+const payload = JSON.parse(body);
+if (typeof payload.generated_at !== 'string' || payload.generated_at === '') {
+  console.error('status.json has no generated_at timestamp');
+  process.exit(2);
+}
 
 const res = await fetch(`${base}/api/status`, {
   method: 'POST',

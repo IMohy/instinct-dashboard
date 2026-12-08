@@ -1,16 +1,20 @@
-FROM node:22-alpine
-
+# Build the front end, then ship it with the dependency-free Node server.
+FROM node:20-alpine AS build
 WORKDIR /app
+COPY package.json package-lock.json* ./
+RUN npm ci --omit=dev --no-audit --no-fund || npm install --no-audit --no-fund
 COPY . .
+RUN npm run build
 
-# state (generated password, tokens, last payload, command queue) lives in /data
-ENV PORT=3000 \
-    DASH_HOME=/data \
-    DATA_DIR=/data
-VOLUME /data
+FROM node:20-alpine
+WORKDIR /app
+ENV NODE_ENV=production
+COPY package.json ./
+COPY server.js ./
+COPY agent ./agent
+COPY bin ./bin
+COPY config ./config
+COPY demo ./demo
+COPY --from=build /app/dist ./dist
 EXPOSE 3000
-
-HEALTHCHECK --interval=30s --timeout=4s --start-period=5s \
-  CMD wget -qO- http://127.0.0.1:3000/healthz || exit 1
-
-CMD ["node", "bin/cli.js"]
+CMD ["node", "server.js"]

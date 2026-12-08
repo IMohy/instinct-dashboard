@@ -1,113 +1,187 @@
-// i18n.js is a classic script that publishes window.DashI18n; this file is a module,
-// so its own top-level names never collide with it.
-const { t, setLang, getLang, detectLang, agoFromIso, pluralUnit } = window.DashI18n;
+import { t, setLang, getLang, detectLang, agoFromIso, pluralUnit } from './i18n';
+import type {
+  ActivityItem,
+  Command,
+  CommandsResponse,
+  GithubData,
+  StatusResponse,
+  Stream,
+} from '../shared/types';
 
-const el = (id) => document.getElementById(id);
+type Section = 'overview' | 'streams' | 'todos' | 'commands' | 'activity';
+type ThemeName = 'retro' | 'graphite' | 'spruce';
+
+interface RefreshRound {
+  since: string;
+  until: number;
+  phase: 'waiting';
+  id?: string;
+}
+
+interface Notice {
+  text: string;
+  until: number;
+}
+
+interface GithubPayload extends GithubData {
+  fetched_at?: string;
+  demo?: boolean;
+}
+
+interface NeedItem {
+  kind: string;
+  title: string;
+  href: string;
+  at?: string | null;
+  minutes?: number;
+  state: string;
+}
+
+interface ActivityGroup {
+  key: string;
+  items: ActivityItem[];
+}
+
+interface ViewState {
+  status: StatusResponse | null; // /api/status
+  commands: Command[];           // /api/commands
+  paused: Record<string, boolean>;
+  github: GithubPayload | null;
+  countdown: number;
+  refresh: RefreshRound | null;  // an open round trip through the queue
+  notice: Notice | null;         // short-lived line in the freshness pill
+  lastStates: Record<string, string>;
+  signatures: Record<string, string>;
+  section: Section;
+}
+
+const el = (id: string): HTMLElement | null => document.getElementById(id);
+
+// For nodes the markup guarantees. Failing loudly here beats a silent half-drawn
+// page when an id is renamed in the template.
+function must(id: string): HTMLElement {
+  const node = document.getElementById(id);
+  if (!node) throw new Error(`missing #${id} in the page`);
+  return node;
+}
+
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 if (reduceMotion) document.body.classList.add('no-motion');
 const smallScreen = window.matchMedia('(max-width: 640px)');
 
-const SECTIONS = ['overview', 'streams', 'todos', 'commands', 'activity'];
-const THEMES = ['retro', 'graphite', 'spruce'];
+const SECTIONS: Section[] = ['overview', 'streams', 'todos', 'commands', 'activity'];
+const THEMES: ThemeName[] = ['retro', 'graphite', 'spruce'];
 const THEME_KEY = 'dash.theme';
 
 let firstLoad = true;
 
-const view = {
-  status: null,      // /api/status
-  commands: [],      // /api/commands
+const view: ViewState = {
+  status: null,
+  commands: [],
   paused: {},
   github: null,
   countdown: 30,
-  refresh: null,     // { since, until, phase, id } while a real refresh round trip is open
-  notice: null,      // { text, until } short-lived line in the freshness pill
-  lastStates: {},    // slug -> state, to spot changes
+  refresh: null,
+  notice: null,
+  lastStates: {},
   signatures: {},
   section: 'overview',
 };
 
-function esc(value) {
-  return String(value ?? '').replace(/[&<>"']/g, (c) => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-  })[c]);
+const ENTITIES: Record<string, string> = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#39;',
+};
+
+function esc(value: unknown): string {
+  return String(value ?? '').replace(/[&<>"']/g, (c) => ENTITIES[c] ?? c);
 }
 
 /* ---------- motion bookkeeping ----------
    Only transform and opacity animate, and anything still in flight when the
    section changes is cancelled so nothing keeps ticking off screen. */
 
-const timers = new Set();
+const timers = new Set<number>();
 
-function later(fn, ms) {
-  const id = setTimeout(() => { timers.delete(id); fn(); }, ms);
+function later(fn: () => void, ms: number): number {
+  const id = window.setTimeout(() => { timers.delete(id); fn(); }, ms);
   timers.add(id);
   return id;
 }
 
 function clearMotion() {
-  timers.forEach((id) => clearTimeout(id));
+  timers.forEach((id) => window.clearTimeout(id));
   timers.clear();
   document.querySelectorAll('.bump').forEach((n) => n.classList.remove('bump'));
 }
 
 /* ---------- themes ---------- */
 
-function applyTheme(name, { persist = true } = {}) {
-  const next = THEMES.includes(name) ? name : THEMES[0];
+function applyTheme(name: string, { persist = true }: { persist?: boolean } = {}): ThemeName {
+  const next: ThemeName = (THEMES as string[]).includes(name) ? (name as ThemeName) : THEMES[0];
   document.documentElement.dataset.theme = next;
   if (persist) { try { localStorage.setItem(THEME_KEY, next); } catch { /* private mode */ } }
-  document.querySelectorAll('[data-theme-set]').forEach((btn) => {
+  document.querySelectorAll<HTMLElement>('[data-theme-set]').forEach((btn) => {
     btn.setAttribute('aria-pressed', btn.dataset.themeSet === next ? 'true' : 'false');
   });
   return next;
 }
 
-function initialTheme() {
+function initialTheme(): ThemeName {
   const fromUrl = new URLSearchParams(location.search).get('theme');
-  if (fromUrl && THEMES.includes(fromUrl)) return fromUrl;
+  if (fromUrl && (THEMES as string[]).includes(fromUrl)) return fromUrl as ThemeName;
   try {
     const stored = localStorage.getItem(THEME_KEY);
-    if (stored && THEMES.includes(stored)) return stored;
+    if (stored && (THEMES as string[]).includes(stored)) return stored as ThemeName;
   } catch { /* ignore */ }
   return THEMES[0];
 }
 
 /* ---------- data ---------- */
 
-async function getJson(url, options) {
+async function getJson<T>(url: string, options?: RequestInit): Promise<T> {
   const res = await fetch(url, { cache: 'no-store', ...options });
   if (res.status === 401) {
     location.replace('/login');
     throw new Error('signed out');
   }
   if (!res.ok) throw new Error(`${url} -> ${res.status}`);
-  return res.json();
+  return (await res.json()) as T;
 }
 
 async function loadStatus() {
   try {
-    const previous = view.status && view.status.payload && view.status.payload.generated_at;
-    view.status = await getJson('/api/status');
-    view.paused = view.status.paused || {};
-    const current = view.status.payload && view.status.payload.generated_at;
+    const previous = view.status?.payload?.generated_at;
+    const next = await getJson<StatusResponse>('/api/status');
+    view.status = next;
+    view.paused = next.paused ?? {};
+    const current = next.payload?.generated_at;
     if (view.refresh && view.refresh.phase === 'waiting' && current && current !== view.refresh.since) {
       // the producer answered: a genuinely new payload, not a re-render
       view.refresh = null;
       view.notice = { text: t('refreshDone'), until: Date.now() + 6000 };
       view.signatures = {};
     }
-    if (previous !== current) { renderAll(); } else { renderFreshness(); }
+    // An empty payload still has to draw: empty states replace the skeletons.
+    if (previous !== current || !next.payload) {
+      renderAll();
+    } else {
+      renderFreshness();
+    }
   } catch (err) {
-    if (String(err.message) !== 'signed out') {
-      el('live-text').textContent = t('offline');
-      el('live-ring').className = 'live-ring bad';
+    if (err instanceof Error && err.message !== 'signed out') {
+      must('live-text').textContent = t('offline');
+      must('live-ring').className = 'live-ring bad';
     }
   }
 }
 
 async function loadCommands() {
   try {
-    const data = await getJson('/api/commands');
+    const data = await getJson<CommandsResponse>('/api/commands');
     view.commands = data.commands || [];
     view.paused = data.paused || view.paused;
     renderQueue();
@@ -119,7 +193,7 @@ async function loadCommands() {
 
 async function loadGithub() {
   try {
-    view.github = await getJson('/api/github');
+    view.github = await getJson<GithubPayload>('/api/github');
   } catch {
     view.github = null;
   }
@@ -131,16 +205,16 @@ async function loadGithub() {
 
 // A relative time split into a number and its unit, so the number can sit in an
 // aligned column and the unit is always visible next to it.
-function relParts(iso) {
+function relParts(iso?: string | null): { n: number; unit: string; label: string } | null {
   if (!iso) return null;
   const then = Date.parse(iso);
   if (Number.isNaN(then)) return null;
   return partsFromSeconds((Date.now() - then) / 1000);
 }
 
-function partsFromSeconds(seconds) {
+function partsFromSeconds(seconds: number): { n: number; unit: string; label: string } {
   const s = Math.max(0, Math.round(seconds));
-  let unit = 'second';
+  let unit: string = 'second';
   let n = s;
   if (s >= 86400) { unit = 'day'; n = Math.round(s / 86400); }
   else if (s >= 3600) { unit = 'hour'; n = Math.round(s / 3600); }
@@ -148,37 +222,117 @@ function partsFromSeconds(seconds) {
   return { n, unit, label: pluralUnit(unit, n) };
 }
 
-function relCell(iso) {
+function relCell(iso?: string | null): string {
   const p = relParts(iso);
   if (!p) return '<span class="dash">—</span>';
   return `<span class="n">${p.n}</span><span class="u">${esc(p.label)}</span>`;
 }
 
-function numCell(n, label) {
+function numCell(n: number | string | null | undefined, label?: string): string {
   if (n === null || n === undefined) return '<span class="dash">—</span>';
   return `<span class="n">${esc(n)}</span>${label ? `<span class="u">${esc(label)}</span>` : ''}`;
 }
 
-function doodleEmpty(text, kind = 'check') {
-  const paths = {
+function doodleEmpty(text: string, kind: 'check' | 'loop' = 'check'): string {
+  const paths: Record<string, string> = {
     check: '<svg viewBox="0 0 40 26" width="34" height="22" aria-hidden="true"><path d="M3 15c4 1 6 4 8 7 3-9 8-15 15-19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M28 5c4-1 7-1 9 1" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" opacity=".55"/></svg>',
     loop: '<svg viewBox="0 0 40 26" width="34" height="22" aria-hidden="true"><path d="M6 18c-3-6 2-13 9-13 6 0 9 4 9 8 0 5-5 8-9 6-3-2-2-6 1-7 5-2 11 1 14 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
   };
   return `<div class="empty">${paths[kind] || paths.check}<div class="empty-text"><p class="empty-title">${esc(text)}</p><p class="empty-sub">${esc(t('emptySub'))}</p></div></div>`;
 }
 
+/* ---------- tables ---------- */
+// One column spec per table drives the colgroup and the header together, so a
+// column's header and its values can never end up on different edges, and a
+// narrow column can never open a dead gutter inside a wide cell.
+
+interface ColSpec {
+  w: string;
+  k?: string;
+  end?: boolean;
+  cls?: string;
+  hideSm?: boolean;
+  unit?: string;
+}
+
+function tbl(cols: ColSpec[]): string {
+  const group = `<colgroup>${cols.map((c) => `<col style="width:${c.w}">`).join('')}</colgroup>`;
+  const head = cols.map((c) => {
+    const cls = [c.end ? 'num' : '', c.cls || '', c.hideSm ? 'hide-sm' : ''].filter(Boolean).join(' ');
+    const unit = c.unit ? `<span class="unit">${esc(c.unit)}</span>` : '';
+    return `<th${cls ? ` class="${cls}"` : ''}>${c.k ? esc(t(c.k)) : ''}${unit}</th>`;
+  }).join('');
+  return `${group}<thead><tr>${head}</tr></thead>`;
+}
+
+const COLS_USAGE: ColSpec[] = [
+  { w: 'auto', k: 'col.stream' },
+  { w: '72px', k: 'col.used', end: true },
+  { w: '30%', cls: 'share' },
+];
+
+const COLS_COMMITS: ColSpec[] = [
+  { w: '104px', k: 'col.when', end: true },
+  { w: '92px', k: 'col.sha', hideSm: true },
+  { w: 'auto', k: 'col.commit' },
+];
+
+const COLS_PRS: ColSpec[] = [
+  { w: 'auto', k: 'col.pr' },
+  { w: '112px', k: 'col.state', hideSm: true },
+  { w: '104px', k: 'col.updated', end: true },
+];
+
+const COLS_ACTIVITY: ColSpec[] = [
+  { w: '96px', k: 'col.time', end: true },
+  { w: '136px', k: 'col.who' },
+  { w: 'auto', k: 'col.what' },
+];
+
+const COLS_TODOS: ColSpec[] = [
+  { w: '80px', k: 'col.age', end: true },
+  { w: 'auto', k: 'col.task' },
+  { w: '112px', k: 'col.owner' },
+];
+
+const COLS_QUEUE: ColSpec[] = [
+  { w: 'auto', k: 'col.command' },
+  { w: '136px', k: 'col.state' },
+  { w: '96px', k: 'col.queued', end: true, hideSm: true },
+  { w: '26%', k: 'col.outcome', hideSm: true },
+  { w: '104px', k: 'col.action', cls: 'c-act' },
+];
+
+const COLS_STATES: ColSpec[] = [
+  { w: 'auto', k: 'col.state' },
+  { w: '84px', k: 'col.streams', end: true },
+  { w: '84px', k: 'col.updates', end: true },
+  { w: '30%', cls: 'share' },
+];
+
+function colsStreams(hours: number): ColSpec[] {
+  return [
+    { w: '22%', k: 'col.stream' },
+    { w: 'auto', k: 'col.lastWord' },
+    { w: '104px', k: 'col.lastActive', end: true },
+    { w: '92px', k: 'col.updates', end: true, unit: t('unitHours', { n: hours }) },
+    { w: '132px', k: 'col.links', cls: 'c-links', hideSm: true },
+    { w: '96px', k: 'col.action', cls: 'c-act' },
+  ];
+}
+
 /* ---------- skeletons ---------- */
 
-function sk(width, cls = '') {
+function sk(width: string, cls = ''): string {
   return `<span class="sk ${cls}" style="width:${width}"></span>`;
 }
 
-function skTable(cols, rows = 4) {
+function skTable(cols: string[], rows = 4): string {
   const body = Array.from({ length: rows }, () => `<tr class="sk-row">${cols.map((w) => `<td>${sk(w)}</td>`).join('')}</tr>`).join('');
   return `<table class="tbl sk-tbl"><tbody>${body}</tbody></table>`;
 }
 
-function skList(rows = 4) {
+function skList(rows = 4): string {
   return Array.from({ length: rows }, (_, i) => `<div class="need sk-need">
       <span class="sk sk-dot"></span>
       <span class="sk" style="width:${58 - (i % 3) * 12}%"></span>
@@ -215,20 +369,20 @@ function renderSkeletons() {
 
 /* ---------- routing ---------- */
 
-function sectionFromHash() {
+function sectionFromHash(): Section {
   const name = (location.hash || '').replace('#', '');
-  return SECTIONS.includes(name) ? name : SECTIONS[0];
+  return (SECTIONS as string[]).includes(name) ? (name as Section) : SECTIONS[0];
 }
 
-function showSection(name) {
-  const next = SECTIONS.includes(name) ? name : SECTIONS[0];
+function showSection(name: string): void {
+  const next: Section = (SECTIONS as string[]).includes(name) ? (name as Section) : SECTIONS[0];
   clearMotion();
   view.section = next;
   SECTIONS.forEach((s) => {
     const node = el(`view-${s}`);
     if (node) node.hidden = s !== next;
   });
-  document.querySelectorAll('[data-section]').forEach((a) => {
+  document.querySelectorAll<HTMLElement>('[data-section]').forEach((a) => {
     const on = a.dataset.section === next;
     a.classList.toggle('active', on);
     if (on) a.setAttribute('aria-current', 'page');
@@ -240,13 +394,14 @@ function showSection(name) {
     void node.offsetWidth;
     node.classList.add('enter');
   }
-  el('page-title').textContent = t(`nav.${next}`);
-  el('page-sub').textContent = sectionSub(next);
+  must('page-title').textContent = t(`nav.${next}`);
+  must('page-sub').textContent = sectionSub(next);
   document.title = `${t(`nav.${next}`)} · ${t('brand')}`;
 }
 
-function sectionSub(name) {
+function sectionSub(name: Section): string {
   if (!view.status) return t('loadingLine');
+  if (!view.status.payload) return t('noData');
   const payload = view.status && view.status.payload;
   const counts = (payload && payload.counts) || {};
   const streams = (payload && payload.streams) || [];
@@ -268,12 +423,12 @@ function sectionSub(name) {
 
 function renderFreshness() {
   const info = view.status;
-  const ring = el('live-ring');
-  const text = el('live-text');
-  const banner = el('banner');
-  const payload = info && info.payload;
-  const age = info ? info.age_seconds : null;
-  const button = el('refresh-btn');
+  const ring = must('live-ring');
+  const text = must('live-text');
+  const banner = must('banner');
+  const payload = info?.payload ?? null;
+  const age = info?.age_seconds ?? null;
+  const button = el('refresh-btn') as HTMLButtonElement | null;
 
   document.body.classList.toggle('refreshing', Boolean(view.refresh && view.refresh.phase === 'waiting'));
   if (view.refresh && view.refresh.phase === 'waiting') {
@@ -315,12 +470,15 @@ function renderFreshness() {
 
 /* ---------- kpis ---------- */
 
-function setCount(id, value) {
-  const node = el(id);
-  if (node) node.textContent = value === '' || value === null || value === undefined ? '' : String(value);
+function setCount(id: string, value: string | number): void {
+  const text = value === '' || value === null || value === undefined ? '' : String(value);
+  [id, id.replace(/^count-/, 'tab-count-')].forEach((target) => {
+    const node = el(target);
+    if (node) node.textContent = text;
+  });
 }
 
-function setKpi(id, value, ratio, sub) {
+function setKpi(id: string, value: number | string, ratio: number, sub: string): void {
   const node = el(id);
   if (!node) return;
   const next = String(value ?? '–');
@@ -339,7 +497,16 @@ function setKpi(id, value, ratio, sub) {
 }
 
 function renderKpis() {
-  const payload = view.status && view.status.payload;
+  const payload = view.status?.payload ?? null;
+  if (!payload) {
+    // No payload yet: a zero here would be a claim the page cannot support.
+    (['working', 'waiting', 'todos', 'updates'] as const).forEach((k) => {
+      must(`kpi-${k}`).innerHTML = '<span class="dash">—</span>';
+      const sub = el(`kpi-${k}-sub`);
+      if (sub) sub.textContent = t('noData');
+    });
+    return;
+  }
   const counts = (payload && payload.counts) || {};
   const streams = (payload && payload.streams) || [];
   const todos = (payload && payload.todos) || [];
@@ -366,8 +533,8 @@ function renderKpis() {
 function renderSignal() {
   const payload = view.status && view.status.payload;
   const items = (payload && payload.timeline) || [];
-  const box = el('signal');
-  const axis = el('signal-axis');
+  const box = must('signal');
+  const axis = must('signal-axis');
   const hint = el('signal-hint');
 
   if (!items.length) {
@@ -394,7 +561,7 @@ function renderSignal() {
 /* ---------- usage ---------- */
 
 // Time left in the day, kept in hours and minutes so it never rounds to "24 hours".
-function dayLeft(ms) {
+function dayLeft(ms: number): { n: string } {
   const total = Math.max(0, Math.floor(ms / 1000));
   const hours = Math.floor(total / 3600);
   const minutes = Math.round((total % 3600) / 60);
@@ -421,23 +588,31 @@ function renderUsage() {
   const ageSeconds = asOf ? (Date.now() - Date.parse(asOf)) / 1000 : null;
   const stale = ageSeconds === null || ageSeconds > 1200;
   const end = usage.day_end ? Date.parse(usage.day_end) : null;
-  const leftParts = Number.isFinite(end) ? dayLeft(end - Date.now()) : null;
+  const leftParts = end !== null && Number.isFinite(end) ? dayLeft(end - Date.now()) : null;
 
   if (hint) hint.textContent = asOf ? t('asOf', { when: agoFromIso(asOf) }) : '';
+
+  const remaining = typeof usage.percent_remaining === 'number'
+    ? Math.max(0, Math.min(100, Math.round(usage.percent_remaining)))
+    : left;
+  const clock = (iso: string | null | undefined): string => {
+    if (!iso) return '';
+    const at = new Date(iso);
+    if (Number.isNaN(at.getTime())) return '';
+    return at.toLocaleTimeString(getLang() === 'ar' ? 'ar-EG' : 'en-GB', { hour: '2-digit', minute: '2-digit' });
+  };
+  const readAt = clock(asOf);
+  const endsAt = clock(usage.day_end);
 
   const streams = (usage.streams || []).slice()
     .sort((a, b) => (Number(b.percent_used) || 0) - (Number(a.percent_used) || 0));
 
   const rows = streams.map((row) => {
     const pct = Math.max(0, Math.min(100, Number(row.percent_used) || 0));
-    const units = row.units_total
-      ? `${row.units_used ?? '—'}/${row.units_total}`
-      : (row.units_used ?? null);
     return `<tr>
       <td class="clip"><span dir="auto" title="${esc(row.name)}">${esc(row.name || '—')}</span></td>
       <td class="num">${numCell(pct, '%')}</td>
       <td class="share"><span class="share-bar"><i style="--v:${(pct / 100).toFixed(3)}"></i></span></td>
-      <td class="num">${units === null ? '<span class="dash">—</span>' : `<span class="n">${esc(units)}</span>`}</td>
     </tr>`;
   }).join('');
 
@@ -446,19 +621,17 @@ function renderUsage() {
       <div class="usage-num"><span class="num-value">${used}</span><span class="num-unit">%</span></div>
       <div class="usage-legend">
         <span><b>${used}%</b> ${esc(t('usageUsed'))}</span>
-        <span><b>${left}%</b> ${esc(t('usageLeft'))}</span>
+        <span><b>${remaining}%</b> ${esc(t('usageLeft'))}</span>
         ${leftParts ? `<span>${esc(t('usageDayLeft'))} <b>${esc(leftParts.n)}</b></span>` : ''}
       </div>
     </div>
     <div class="usage-bar${stale ? ' stale' : ''}"><i style="--v:${(used / 100).toFixed(3)}"></i></div>
+    <p class="usage-meta">
+      ${readAt ? `<span>${esc(t('usageReadAt', { time: readAt }))}</span>` : ''}
+      ${endsAt ? `<span>${esc(t('usageEnds', { time: endsAt }))}</span>` : ''}
+    </p>
     ${stale ? `<p class="usage-stale">${esc(t('usageStale', { when: asOf ? agoFromIso(asOf) : '—' }))}</p>` : ''}
-    ${streams.length ? `<div class="table-wrap"><table class="tbl usage-tbl">
-      <thead><tr>
-        <th style="width:46%">${esc(t('col.stream'))}</th>
-        <th class="num" style="width:16%">${esc(t('col.used'))}</th>
-        <th class="share" style="width:22%"></th>
-        <th class="num" style="width:16%">${esc(t('col.units'))}</th>
-      </tr></thead>
+    ${streams.length ? `<div class="table-wrap"><table class="tbl usage-tbl">${tbl(COLS_USAGE)}
       <tbody>${rows}</tbody>
     </table></div>` : doodleEmpty(t('noUsageStreams'), 'loop')}
   `;
@@ -468,7 +641,7 @@ function renderUsage() {
 
 const GROUPS = ['working', 'waiting', 'quiet', 'stopped'];
 
-function streamRow(s) {
+function streamRow(s: Stream): string {
   const paused = Boolean(view.paused[s.slug]);
   const links = (s.links || []).slice(0, 2)
     .map((l) => `<a class="chip" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.label)}</a>`)
@@ -486,20 +659,13 @@ function streamRow(s) {
   </tr>`;
 }
 
-function streamsTableHtml(streams, hours) {
-  const head = `<thead><tr>
-      <th style="width:20%">${esc(t('col.stream'))}</th>
-      <th style="width:36%">${esc(t('col.lastWord'))}</th>
-      <th class="num" style="width:11%">${esc(t('col.lastActive'))}</th>
-      <th class="num" style="width:9%">${esc(t('col.updates'))}<span class="unit">${esc(t('unitHours', { n: hours }))}</span></th>
-      <th class="c-links" style="width:16%">${esc(t('col.links'))}</th>
-      <th class="c-act" style="width:8%">${esc(t('col.action'))}</th>
-    </tr></thead>`;
+function streamsTableHtml(streams: Stream[], hours: number): string {
+  const head = tbl(colsStreams(hours));
 
   const bodies = GROUPS.map((state) => {
     const group = streams
       .filter((s) => s.state === state)
-      .sort((a, b) => Date.parse(b.last_active || 0) - Date.parse(a.last_active || 0));
+      .sort((a, b) => (Date.parse(b.last_active ?? '') || 0) - (Date.parse(a.last_active ?? '') || 0));
     if (!group.length) return '';
     const sum = group.reduce((a, s) => a + (Number(s.updates_window) || 0), 0);
     return `<tbody>
@@ -519,7 +685,7 @@ function streamsTableHtml(streams, hours) {
 function renderStreams() {
   const payload = view.status && view.status.payload;
   const streams = (payload && payload.streams) || [];
-  const boxes = [el('streams-table')].filter(Boolean);
+  const boxes = [el('streams-table')].filter((n): n is HTMLElement => n !== null);
   if (!boxes.length) return;
 
   const signature = JSON.stringify([
@@ -539,7 +705,7 @@ function renderStreams() {
   const html = streamsTableHtml(streams, hours);
   boxes.forEach((box) => {
     box.innerHTML = html;
-    box.querySelectorAll('[data-control]').forEach((btn) => {
+    box.querySelectorAll<HTMLElement>('[data-control]').forEach((btn) => {
       btn.addEventListener('click', () => queueCommand(`${btn.dataset.control} ${btn.dataset.slug}`));
     });
   });
@@ -568,12 +734,7 @@ function renderStateSummary() {
       <td class="share"><span class="share-bar"><i style="--v:${share.toFixed(3)}"></i></span></td>
     </tr>`;
   }).join('');
-  box.innerHTML = `<table class="tbl states"><thead><tr>
-      <th>${esc(t('col.state'))}</th>
-      <th class="num">${esc(t('col.streams'))}</th>
-      <th class="num">${esc(t('col.updates'))}</th>
-      <th class="share"></th>
-    </tr></thead><tbody>${rows}</tbody></table>`;
+  box.innerHTML = `<table class="tbl states">${tbl(COLS_STATES)}<tbody>${rows}</tbody></table>`;
 }
 
 /* ---------- needs you (overview) ---------- */
@@ -585,7 +746,7 @@ function renderNeeds() {
   const box = el('needs');
   if (!box) return;
 
-  const items = [];
+  const items: NeedItem[] = [];
   streams.filter((s) => s.state === 'waiting' && !view.paused[s.slug]).forEach((s) => {
     items.push({ kind: 'stream', title: s.name, href: '#streams', at: s.last_active, state: 'waiting' });
   });
@@ -611,7 +772,7 @@ function renderNeeds() {
   }
 
   box.innerHTML = items.slice(0, 6).map((item) => {
-    const parts = item.minutes !== undefined ? partsFromSeconds(item.minutes * 60) : relParts(item.at);
+    const parts = item.minutes !== undefined ? partsFromSeconds(item.minutes * 60) : relParts(item.at ?? null);
     const meta = parts ? `<b>${parts.n}</b> ${esc(parts.label)}` : '';
     return `<a class="need" href="${item.href}">
       <span class="dot" data-state="${item.state}"></span>
@@ -667,24 +828,19 @@ function renderTodos() {
         <td><span class="pill${todo.owner === 'user' ? ' needs_confirmation' : ''}">${esc(owner)}</span></td>
       </tr>`;
     }).join('');
-  box.innerHTML = `<table class="tbl todos">
-    <thead><tr>
-      <th class="num" style="width:12%">${esc(t('col.age'))}</th>
-      <th style="width:74%">${esc(t('col.task'))}</th>
-      <th style="width:14%">${esc(t('col.owner'))}</th>
-    </tr></thead>
+  box.innerHTML = `<table class="tbl todos">${tbl(COLS_TODOS)}
     <tbody>${rows}</tbody>
   </table>`;
 }
 
 /* ---------- commands ---------- */
 
-async function queueCommand(text) {
-  const input = el('command-input');
-  const send = el('command-send');
+async function queueCommand(text: string): Promise<Command | null> {
+  const input = el('command-input') as HTMLTextAreaElement | null;
+  const send = el('command-send') as HTMLButtonElement | null;
   if (send) send.disabled = true;
   try {
-    const data = await getJson('/api/commands', {
+    const data = await getJson<{ command: Command }>('/api/commands', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ text }),
@@ -710,7 +866,7 @@ async function startRefresh() {
   const since = view.status && view.status.payload ? view.status.payload.generated_at : null;
   const command = await queueCommand('refresh');
   if (!command) return;
-  view.refresh = { since, until: Date.now() + 150000, phase: 'waiting', id: command.id };
+  view.refresh = { since: since ?? '', until: Date.now() + 150000, phase: 'waiting', id: command.id };
   view.countdown = 2;
   // the tables that the next payload will replace go back to their loading shape
   view.signatures = {};
@@ -721,16 +877,16 @@ async function startRefresh() {
   renderFreshness();
 }
 
-async function commandAction(id, action) {
+async function commandAction(id: string, action: string): Promise<void> {
   try {
-    const data = await getJson(`/api/commands/${encodeURIComponent(id)}/${action}`, { method: 'POST' });
+    const data = await getJson<{ command: Command }>(`/api/commands/${encodeURIComponent(id)}/${action}`, { method: 'POST' });
     view.commands = view.commands.map((c) => (c.id === data.command.id ? data.command : c));
     view.signatures.queue = '';
     renderQueue(true);
   } catch { /* the poll will catch up */ }
 }
 
-function renderQueue(force) {
+function renderQueue(force = false): void {
   const box = el('queue-table');
   if (!box) return;
   const items = view.commands.slice(0, 20);
@@ -758,29 +914,22 @@ function renderQueue(force) {
     </tr>`;
   }).join('');
 
-  box.innerHTML = `<table class="tbl queue">
-    <thead><tr>
-      <th style="width:34%">${esc(t('col.command'))}</th>
-      <th style="width:16%">${esc(t('col.state'))}</th>
-      <th class="num" style="width:12%">${esc(t('col.queued'))}</th>
-      <th style="width:28%">${esc(t('col.outcome'))}</th>
-      <th class="c-act" style="width:10%">${esc(t('col.action'))}</th>
-    </tr></thead>
+  box.innerHTML = `<table class="tbl queue">${tbl(COLS_QUEUE)}
     <tbody>${rows}</tbody>
   </table>`;
 
-  box.querySelectorAll('[data-cmd]').forEach((btn) => {
-    btn.addEventListener('click', () => commandAction(btn.dataset.cmd, btn.dataset.act));
+  box.querySelectorAll<HTMLElement>('[data-cmd]').forEach((btn) => {
+    btn.addEventListener('click', () => commandAction(btn.dataset.cmd ?? '', btn.dataset.act ?? ''));
   });
 }
 
 /* ---------- activity ---------- */
 
-function dayLabel(iso) {
+function dayLabel(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
   const today = new Date();
-  const same = (a, b) => a.toDateString() === b.toDateString();
+  const same = (a: Date, b: Date): boolean => a.toDateString() === b.toDateString();
   const yesterday = new Date(Date.now() - 86400000);
   if (same(d, today)) return t('today');
   if (same(d, yesterday)) return t('yesterday');
@@ -799,7 +948,7 @@ function renderActivityTable() {
     return;
   }
 
-  const groups = [];
+  const groups: ActivityGroup[] = [];
   items.forEach((a) => {
     const key = dayLabel(a.ts);
     const last = groups[groups.length - 1];
@@ -819,12 +968,7 @@ function renderActivityTable() {
     }).join('')}
   </tbody>`).join('');
 
-  box.innerHTML = `<table class="tbl activity">
-    <thead><tr>
-      <th class="num" style="width:11%">${esc(t('col.time'))}</th>
-      <th style="width:17%">${esc(t('col.who'))}</th>
-      <th style="width:72%">${esc(t('col.what'))}</th>
-    </tr></thead>
+  box.innerHTML = `<table class="tbl activity">${tbl(COLS_ACTIVITY)}
     ${bodies}
   </table>`;
 }
@@ -840,7 +984,7 @@ function renderGithub() {
     return;
   }
 
-  const rows = [];
+  const rows: string[] = [];
   data.repos.forEach((r) => {
     if (r.error) {
       rows.push(`<tr><td class="strong" colspan="3"><span>${esc(r.repo)}</span> <span class="dash">${esc(r.error)}</span></td></tr>`);
@@ -857,12 +1001,7 @@ function renderGithub() {
     });
   });
 
-  box.innerHTML = `<table class="tbl github">
-    <thead><tr>
-      <th class="num" style="width:14%">${esc(t('col.when'))}</th>
-      <th style="width:12%">${esc(t('col.sha'))}</th>
-      <th style="width:74%">${esc(t('col.commit'))}</th>
-    </tr></thead>
+  box.innerHTML = `<table class="tbl github">${tbl(COLS_COMMITS)}
     <tbody>${rows.join('')}</tbody>
   </table>`;
 }
@@ -872,23 +1011,24 @@ function renderPrs() {
   const hint = el('prs-hint');
   if (!box) return;
   const data = view.github;
-  const repos = data && data.repos ? data.repos.filter((r) => r.prs) : [];
+  const repos = data && data.repos ? data.repos.filter((r) => r.prs !== undefined) : [];
   if (!repos.length) {
     box.innerHTML = doodleEmpty(t('noGithub'), 'loop');
     if (hint) hint.textContent = '';
     return;
   }
 
-  const openTotal = repos.reduce((a, r) => a + (Number(r.prs.open) || 0), 0);
-  const mergedTotal = repos.reduce((a, r) => a + (Number(r.prs.merged) || 0), 0);
+  const openTotal = repos.reduce((a, r) => a + (Number(r.prs?.open) || 0), 0);
+  const mergedTotal = repos.reduce((a, r) => a + (Number(r.prs?.merged) || 0), 0);
   if (hint) hint.textContent = t('prCounts', { open: openTotal, merged: mergedTotal });
 
-  const rows = [];
+  const rows: string[] = [];
   repos.forEach((r) => {
-    const items = r.prs.items || [];
+    const prs = r.prs ?? {};
+    const items = prs.items ?? [];
     rows.push(`<tr class="grp"><td colspan="3"><div class="grp-inner">
       <span>${esc(r.repo)}</span>
-      <span class="grp-count">${esc(t('prCounts', { open: r.prs.open ?? '—', merged: r.prs.merged ?? '—' }))}</span>
+      <span class="grp-count">${esc(t('prCounts', { open: prs.open ?? '—', merged: prs.merged ?? '—' }))}</span>
     </div></td></tr>`);
     if (!items.length) {
       rows.push(`<tr><td colspan="3"><span class="dash">${esc(t('noOpenPrs'))}</span></td></tr>`);
@@ -903,12 +1043,7 @@ function renderPrs() {
     });
   });
 
-  box.innerHTML = `<table class="tbl prs">
-    <thead><tr>
-      <th style="width:62%">${esc(t('col.pr'))}</th>
-      <th style="width:18%">${esc(t('col.state'))}</th>
-      <th class="num" style="width:20%">${esc(t('col.updated'))}</th>
-    </tr></thead>
+  box.innerHTML = `<table class="tbl prs">${tbl(COLS_PRS)}
     <tbody>${rows.join('')}</tbody>
   </table>`;
 }
@@ -955,11 +1090,11 @@ function renderAll() {
 
 /* ---------- wiring ---------- */
 
-document.querySelectorAll('[data-theme-set]').forEach((btn) => {
-  btn.addEventListener('click', () => applyTheme(btn.dataset.themeSet));
+document.querySelectorAll<HTMLElement>('[data-theme-set]').forEach((btn) => {
+  btn.addEventListener('click', () => applyTheme(btn.dataset.themeSet ?? ''));
 });
 
-document.querySelectorAll('[data-lang-switch]').forEach((btn) => {
+document.querySelectorAll<HTMLElement>('[data-lang-switch]').forEach((btn) => {
   btn.addEventListener('click', () => {
     setLang(getLang() === 'ar' ? 'en' : 'ar');
     view.signatures = {};
@@ -968,10 +1103,10 @@ document.querySelectorAll('[data-lang-switch]').forEach((btn) => {
   });
 });
 
-document.querySelectorAll('[data-section]').forEach((a) => {
+document.querySelectorAll<HTMLElement>('[data-section]').forEach((a) => {
   a.addEventListener('click', (ev) => {
     ev.preventDefault();
-    const name = a.dataset.section;
+    const name = a.dataset.section ?? '';
     if (location.hash !== `#${name}`) history.pushState(null, '', `#${name}`);
     showSection(name);
   });
@@ -987,7 +1122,8 @@ const form = el('command-form');
 if (form) {
   form.addEventListener('submit', (ev) => {
     ev.preventDefault();
-    const input = el('command-input');
+    const input = el('command-input') as HTMLTextAreaElement | null;
+    if (!input) return;
     const text = input.value.trim();
     if (!text) return;
     input.removeAttribute('aria-invalid');
@@ -997,7 +1133,7 @@ if (form) {
 
 function tick() {
   if (view.refresh && view.refresh.phase === 'waiting') {
-    const cmd = view.commands.find((c) => c.id === view.refresh.id);
+    const cmd = view.commands.find((c) => c.id === view.refresh?.id);
     if (cmd && cmd.state === 'failed') {
       view.refresh = null;
       view.notice = { text: t('refreshNoRunner'), until: Date.now() + 8000 };
@@ -1018,18 +1154,23 @@ function tick() {
   if (view.countdown <= 0) {
     view.countdown = 30;
     loadStatus();
-    if (!view.github || Date.now() - Date.parse(view.github.fetched_at || 0) > 120000) loadGithub();
+    const fetched = view.github?.fetched_at ? Date.parse(view.github.fetched_at) : Number.NaN;
+    if (!view.github || !Number.isFinite(fetched) || Date.now() - fetched > 120000) loadGithub();
   }
 }
 
-applyTheme(initialTheme(), { persist: false });
-setLang(detectLang());
-showSection(sectionFromHash());
-renderSkeletons();
-renderNavCounts();
-loadStatus();
-loadCommands();
-loadGithub();
-setInterval(tick, 1000);
-setInterval(loadCommands, 6000);
-setInterval(() => { if (view.status) renderFreshness(); }, 15000);
+export function boot(): void {
+  applyTheme(initialTheme(), { persist: false });
+  setLang(detectLang());
+  showSection(sectionFromHash());
+  renderSkeletons();
+  renderNavCounts();
+  loadStatus();
+  loadCommands();
+  loadGithub();
+  setInterval(tick, 1000);
+  setInterval(loadCommands, 6000);
+  setInterval(() => {
+    if (view.status) renderFreshness();
+  }, 15000);
+}

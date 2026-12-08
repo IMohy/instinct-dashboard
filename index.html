@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ar" dir="rtl" data-theme="graphite">
+<html lang="ar" dir="rtl" data-theme="retro">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -15,13 +15,11 @@
   (function () {
     try {
       var q = new URLSearchParams(location.search).get('theme');
-      var t = q || localStorage.getItem('dash.theme') || 'graphite';
+      var t = q || localStorage.getItem('dash.theme') || 'retro';
       document.documentElement.dataset.theme = t;
     } catch (e) {}
   })();
 </script>
-<link rel="stylesheet" href="/themes.css">
-<link rel="stylesheet" href="/styles.css">
 </head>
 <body>
 <div class="bg" aria-hidden="true">
@@ -262,7 +260,34 @@
   </div>
 </div>
 
-<script src="/i18n.js"></script>
-<script type="module" src="/app.js"></script>
+<nav class="tabs" aria-label="Sections">
+  <a class="tab" href="#overview" data-section="overview">
+    <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 16 16"><rect x="1.5" y="1.5" width="5.5" height="5.5" rx="1"/><rect x="9" y="1.5" width="5.5" height="5.5" rx="1"/><rect x="1.5" y="9" width="5.5" height="5.5" rx="1"/><rect x="9" y="9" width="5.5" height="5.5" rx="1"/></svg></span>
+    <span class="tab-label" data-i18n="nav.overview">Overview</span>
+    <span class="tab-count" id="tab-count-overview"></span>
+  </a>
+  <a class="tab" href="#streams" data-section="streams">
+    <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M1.5 4h13M1.5 8h13M1.5 12h8"/></svg></span>
+    <span class="tab-label" data-i18n="nav.streams">Streams</span>
+    <span class="tab-count" id="tab-count-streams"></span>
+  </a>
+  <a class="tab" href="#todos" data-section="todos">
+    <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M2 4.5l1.8 1.8L7 3M2 11.5l1.8 1.8L7 10M9.5 5h4.5M9.5 12h4.5"/></svg></span>
+    <span class="tab-label" data-i18n="nav.todos">Todos</span>
+    <span class="tab-count" id="tab-count-todos"></span>
+  </a>
+  <a class="tab" href="#commands" data-section="commands">
+    <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M2 4l3.5 4L2 12M8 12h6"/></svg></span>
+    <span class="tab-label" data-i18n="nav.commands">Commands</span>
+    <span class="tab-count" id="tab-count-commands"></span>
+  </a>
+  <a class="tab" href="#activity" data-section="activity">
+    <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M1.5 8h3l2-5 3 10 2-5h3"/></svg></span>
+    <span class="tab-label" data-i18n="nav.activity">Activity</span>
+    <span class="tab-count" id="tab-count-activity"></span>
+  </a>
+</nav>
+
+<script type="module" src="/src/main.ts"></script>
 </body>
 </html>

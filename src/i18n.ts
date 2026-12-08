@@ -3,7 +3,10 @@
 //
 // A language can be pinned per link with ?lang=ar or ?lang=en.
 
-const DICT = {
+export type Lang = 'ar' | 'en';
+export type Dict = { [key: string]: string | readonly string[] | Dict };
+
+const DICT: Record<Lang, Dict> = {
   ar: {
     dir: 'rtl',
     brand: 'لوحة الشغل',
@@ -33,6 +36,8 @@ const DICT = {
     usageDayLeft: 'فاضل من اليوم',
     usageLeftOfDay: 'فاضل',
     commits: 'الكوميتس',
+    usageReadAt: 'مقروء {time}',
+    usageEnds: 'ينتهي {time}',
     usageStale: 'الرقم قديم: آخر تحديث {when}.',
     asOf: 'حتى {when}',
     prs: 'البول ريكوستس',
@@ -187,6 +192,8 @@ const DICT = {
     usageDayLeft: 'left in the day',
     usageLeftOfDay: 'left',
     commits: 'Commits',
+    usageReadAt: 'read {time}',
+    usageEnds: 'ends {time}',
     usageStale: 'Stale: last updated {when}.',
     asOf: 'as of {when}',
     prs: 'Pull requests',
@@ -315,35 +322,59 @@ const DICT = {
 };
 
 const LANG_KEY = 'dash.lang';
-let lang = 'ar';
+let lang: Lang = 'ar';
 
-function detectLang() {
+function isLang(value: string | null | undefined): value is Lang {
+  return value === 'ar' || value === 'en';
+}
+
+export function detectLang(): Lang {
   const fromUrl = new URLSearchParams(location.search).get('lang');
-  if (fromUrl && DICT[fromUrl]) return fromUrl;
-  const stored = localStorage.getItem(LANG_KEY);
-  if (stored && DICT[stored]) return stored;
+  if (isLang(fromUrl)) return fromUrl;
+  let stored: string | null = null;
+  try {
+    stored = localStorage.getItem(LANG_KEY);
+  } catch {
+    stored = null;
+  }
+  if (isLang(stored)) return stored;
   const nav = (navigator.language || 'ar').slice(0, 2).toLowerCase();
-  return DICT[nav] ? nav : 'ar';
+  return isLang(nav) ? nav : 'ar';
 }
 
-function t(key, vars) {
-  const table = DICT[lang] || DICT.en;
-  let value = key.split('.').reduce((acc, part) => (acc == null ? acc : acc[part]), table);
-  if (value == null) value = key.split('.').reduce((acc, part) => (acc == null ? acc : acc[part]), DICT.en);
-  if (typeof value !== 'string') return value == null ? key : value;
-  return value.replace(/\{(\w+)\}/g, (_, name) => (vars && vars[name] != null ? vars[name] : ''));
+function lookup(table: Dict, key: string): unknown {
+  return key.split('.').reduce<unknown>((acc, part) => {
+    if (acc === null || acc === undefined || typeof acc !== 'object') return undefined;
+    return (acc as Dict)[part];
+  }, table);
 }
 
-function pluralUnit(unit, n) {
-  const table = (DICT[lang] || DICT.en).units[unit] || DICT.en.units[unit];
-  if (lang === 'en') return n === 1 ? table[0] : table[1];
-  if (n === 1) return table[0];
-  if (n === 2) return table[1];
-  if (n >= 3 && n <= 10) return table[2];
-  return table[3];
+export function t(key: string, vars?: Record<string, string | number>): string {
+  const table = DICT[lang] ?? DICT.en;
+  let value = lookup(table, key);
+  if (value === null || value === undefined) value = lookup(DICT.en, key);
+  if (typeof value !== 'string') return value === null || value === undefined ? key : String(value);
+  return value.replace(/\{(\w+)\}/g, (_, name: string) => (vars && vars[name] !== null && vars[name] !== undefined ? String(vars[name]) : ''));
 }
 
-function span(seconds) {
+export function pluralUnit(unit: string, n: number): string {
+  const arUnits = DICT.ar.units as Dict | undefined;
+  const enUnits = DICT.en.units as Dict;
+  const from = (arUnits ?? enUnits)[unit] ?? enUnits[unit];
+  const table = from as readonly string[];
+  if (lang === 'en') return n === 1 ? table[0] ?? '' : table[1] ?? '';
+  if (n === 1) return table[0] ?? '';
+  if (n === 2) return table[1] ?? '';
+  if (n >= 3 && n <= 10) return table[2] ?? '';
+  return table[3] ?? '';
+}
+
+export interface Span {
+  unit: 'second' | 'minute' | 'hour' | 'day';
+  n: number;
+}
+
+export function span(seconds: number): Span {
   const s = Math.max(0, Math.round(seconds));
   if (s < 60) return { unit: 'second', n: s };
   const m = Math.round(s / 60);
@@ -353,40 +384,46 @@ function span(seconds) {
   return { unit: 'day', n: Math.round(h / 24) };
 }
 
-function duration(seconds) {
+export function duration(seconds: number): string {
   const { unit, n } = span(seconds);
   if (unit === 'second' && n < 5) return t('now');
   return `${n} ${pluralUnit(unit, n)}`;
 }
 
-function agoFromSeconds(seconds) {
+export function agoFromSeconds(seconds: number): string {
   const { unit, n } = span(seconds);
   if (unit === 'second' && n < 5) return t('now');
   return t('ago', { value: `${n} ${pluralUnit(unit, n)}` });
 }
 
-function agoFromIso(iso) {
+export function agoFromIso(iso?: string | null): string {
   if (!iso) return '';
   const then = Date.parse(iso);
   if (Number.isNaN(then)) return '';
   return agoFromSeconds((Date.now() - then) / 1000);
 }
 
-function applyStaticText(root = document) {
+export function applyStaticText(root: ParentNode = document): void {
   root.querySelectorAll('[data-i18n]').forEach((node) => {
-    node.textContent = t(node.getAttribute('data-i18n'));
+    const key = node.getAttribute('data-i18n');
+    if (key) node.textContent = t(key);
   });
   root.querySelectorAll('[data-i18n-placeholder]').forEach((node) => {
-    node.setAttribute('placeholder', t(node.getAttribute('data-i18n-placeholder')));
+    const key = node.getAttribute('data-i18n-placeholder');
+    if (key) node.setAttribute('placeholder', t(key));
   });
 }
 
-function setLang(next, root = document) {
-  lang = DICT[next] ? next : 'en';
-  localStorage.setItem(LANG_KEY, lang);
+export function setLang(next: string, root: ParentNode = document): Lang {
+  lang = isLang(next) ? next : 'en';
+  try {
+    localStorage.setItem(LANG_KEY, lang);
+  } catch {
+    /* private mode */
+  }
   const html = document.documentElement;
   html.lang = lang;
-  html.dir = DICT[lang].dir;
+  html.dir = String(DICT[lang].dir ?? 'rtl');
   applyStaticText(root);
   root.querySelectorAll('[data-lang-switch]').forEach((btn) => {
     btn.textContent = lang === 'ar' ? 'EN' : 'AR';
@@ -395,8 +432,8 @@ function setLang(next, root = document) {
   return lang;
 }
 
-function getLang() {
+export function getLang(): Lang {
   return lang;
 }
 
-window.DashI18n = { DICT, t, setLang, getLang, detectLang, applyStaticText, agoFromIso, agoFromSeconds, duration, pluralUnit };
+export { DICT };
