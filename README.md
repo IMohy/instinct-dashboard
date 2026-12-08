@@ -4,9 +4,26 @@ A small, self-hosted page that answers one question: **what is the agent doing r
 
 It is a status board, not a log viewer. One screen shows the streams of work in flight, what each one is waiting on, the open task list, recent activity, how fresh all of it is, and a command box whose results you can watch land.
 
-![Dashboard in English](docs/dashboard-en.jpg)
+## Screenshots
 
-![Dashboard in Arabic](docs/dashboard-ar.jpg)
+Every image below is the page running on the demo payload that ships in `demo/` (`DEMO=1 npm start`), not on anyone's live data.
+
+**Desktop, 1440 wide**
+
+| Overview | Work streams |
+| --- | --- |
+| ![Overview in English](docs/shot-1440-en-overview.png) | ![Work streams in English](docs/shot-1440-en-streams.png) |
+| ![Overview in Arabic](docs/shot-1440-ar-overview.png) | ![Work streams in Arabic](docs/shot-1440-ar-streams.png) |
+
+| Activity, English | Activity, Arabic |
+| --- | --- |
+| ![Activity in English](docs/shot-1440-en-activity.png) | ![Activity in Arabic](docs/shot-1440-ar-activity.png) |
+
+**Phone, 390 wide**
+
+| Overview, English | Overview, Arabic | Work streams, English | Todos, Arabic |
+| --- | --- | --- | --- |
+| ![Overview on a phone in English](docs/shot-390-en-overview.png) | ![Overview on a phone in Arabic](docs/shot-390-ar-overview.png) | ![Work streams on a phone in English](docs/shot-390-en-streams.png) | ![Todos on a phone in Arabic](docs/shot-390-ar-todos.png) |
 
 ## What it shows
 

@@ -139,6 +139,7 @@ const DICT: Record<Lang, Dict> = {
     updatesChip: '{n} تحديث',
     openPrs: '{n} PR مفتوح',
     you: 'أنت',
+    agentOwner: 'الوكيل',
     sentToAgent: 'راح للوكيل',
     cmd: {
       needs_confirmation: 'مستني تأكيدك',
@@ -300,6 +301,7 @@ const DICT: Record<Lang, Dict> = {
     updatesChip: '{n} updates',
     openPrs: '{n} open PRs',
     you: 'you',
+    agentOwner: 'agent',
     sentToAgent: 'handed to the agent',
     cmd: {
       needs_confirmation: 'needs your confirmation',

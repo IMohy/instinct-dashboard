@@ -1,187 +1,357 @@
 {
- "generated_at": "2026-01-01T09:00:00Z",
- "window_hours": 8,
- "counts": {
-  "working": 2,
-  "waiting": 1,
-  "streams": 4,
-  "open_todos": 3,
-  "updates": 23
- },
- "streams": [
-  {
-   "slug": "marketing-site",
-   "name": "Marketing site",
-   "state": "working",
-   "state_label": "working now",
-   "last_active": "2026-01-01T08:57:00Z",
-   "summary": "Rebuilt the pricing section and pushed it to main; three screenshots attached for review.",
-   "links": [
+  "generated_at": "2026-01-01T09:00:00Z",
+  "window_hours": 8,
+  "counts": {
+    "working": 3,
+    "waiting": 2,
+    "streams": 8,
+    "open_todos": 8,
+    "updates": 200
+  },
+  "streams": [
     {
-     "label": "acme/site",
-     "url": "https://github.com/acme/site"
+      "slug": "marketing-site",
+      "name": "Marketing site",
+      "state": "working",
+      "state_label": "working now",
+      "last_active": "2026-01-01T08:57:00Z",
+      "summary": "Rebuilt the pricing page and shipped it to main; three screenshots attached for review.",
+      "links": [
+        {
+          "label": "acme/site",
+          "url": "https://github.com/acme/site"
+        },
+        {
+          "label": "PR #42",
+          "url": "https://github.com/acme/site/pull/42"
+        }
+      ],
+      "updates_window": 41
     },
     {
-     "label": "PR #42",
-     "url": "https://github.com/acme/site/pull/42"
-    }
-   ],
-   "updates_window": 6
-  },
-  {
-   "slug": "billing-api",
-   "name": "Billing API",
-   "state": "working",
-   "state_label": "working now",
-   "last_active": "2026-01-01T08:52:00Z",
-   "summary": "Migration runs clean on staging, now wiring the refund endpoint and its tests.",
-   "links": [
+      "slug": "billing-api",
+      "name": "Billing API",
+      "state": "working",
+      "state_label": "working now",
+      "last_active": "2026-01-01T08:53:00Z",
+      "summary": "Refund endpoint wired end to end, integration tests green on staging.",
+      "links": [
+        {
+          "label": "acme/billing",
+          "url": "https://github.com/acme/billing"
+        }
+      ],
+      "updates_window": 34
+    },
     {
-     "label": "acme/billing",
-     "url": "https://github.com/acme/billing"
+      "slug": "mobile-app",
+      "name": "Mobile app",
+      "state": "working",
+      "state_label": "working now",
+      "last_active": "2026-01-01T08:49:00Z",
+      "summary": "Offline cache landed on the release branch, waiting on a store build to try it.",
+      "links": [
+        {
+          "label": "acme/app",
+          "url": "https://github.com/acme/app"
+        }
+      ],
+      "updates_window": 29
+    },
+    {
+      "slug": "data-pipeline",
+      "name": "Data pipeline",
+      "state": "waiting",
+      "state_label": "waiting for a decision",
+      "last_active": "2026-01-01T08:41:00Z",
+      "summary": "Needs your call: backfill last quarter or start clean from this week.",
+      "links": [
+        {
+          "label": "acme/pipeline",
+          "url": "https://github.com/acme/pipeline"
+        }
+      ],
+      "updates_window": 26
+    },
+    {
+      "slug": "docs",
+      "name": "Docs",
+      "state": "quiet",
+      "state_label": "quiet for a while",
+      "last_active": "2026-01-01T08:29:00Z",
+      "summary": "Rewrote the getting-started page; the API reference is the next pass.",
+      "links": [],
+      "updates_window": 22
+    },
+    {
+      "slug": "design-system",
+      "name": "Design system",
+      "state": "quiet",
+      "state_label": "quiet for a while",
+      "last_active": "2026-01-01T08:16:00Z",
+      "summary": "Token pass finished for the light theme, the dark theme is untouched.",
+      "links": [],
+      "updates_window": 19
+    },
+    {
+      "slug": "search-service",
+      "name": "Search service",
+      "state": "waiting",
+      "state_label": "waiting for a decision",
+      "last_active": "2026-01-01T08:08:00Z",
+      "summary": "Ranking change is ready, it needs a default page size from you.",
+      "links": [
+        {
+          "label": "acme/search",
+          "url": "https://github.com/acme/search"
+        }
+      ],
+      "updates_window": 16
+    },
+    {
+      "slug": "deploy",
+      "name": "Deploy pipeline",
+      "state": "stopped",
+      "state_label": "stopped",
+      "last_active": "2026-01-01T07:25:00Z",
+      "summary": "Paused after the staging runner ran out of disk, nothing is running.",
+      "links": [],
+      "updates_window": 13
     }
-   ],
-   "updates_window": 4
-  },
-  {
-   "slug": "deploy",
-   "name": "Deploy pipeline",
-   "state": "waiting",
-   "state_label": "waiting for a decision",
-   "last_active": "2026-01-01T08:31:00Z",
-   "summary": "Needs a hostname before the TLS certificate can be issued.",
-   "links": [],
-   "updates_window": 3
-  },
-  {
-   "slug": "docs",
-   "name": "Docs",
-   "state": "quiet",
-   "state_label": "quiet for 38 min",
-   "last_active": "2026-01-01T08:20:00Z",
-   "summary": "Rewrote the getting-started page; next pass is the API reference.",
-   "links": [],
-   "updates_window": 2
+  ],
+  "todos": [
+    {
+      "title": "Approve the new pricing copy",
+      "age_minutes": 12,
+      "owner": "user"
+    },
+    {
+      "title": "Pick a production hostname",
+      "age_minutes": 34,
+      "owner": "user"
+    },
+    {
+      "title": "Backfill last quarter's events",
+      "age_minutes": 8,
+      "owner": "agent"
+    },
+    {
+      "title": "Add refund tests",
+      "age_minutes": 21,
+      "owner": "agent"
+    },
+    {
+      "title": "Review the store screenshots",
+      "age_minutes": 47,
+      "owner": "user"
+    },
+    {
+      "title": "Rotate the staging runner key",
+      "age_minutes": 6,
+      "owner": "agent"
+    },
+    {
+      "title": "Decide the search page size",
+      "age_minutes": 63,
+      "owner": "user"
+    },
+    {
+      "title": "Rewrite the API reference intro",
+      "age_minutes": 15,
+      "owner": "agent"
+    }
+  ],
+  "activity": [
+    {
+      "ts": "2026-01-01T08:57:00Z",
+      "kind": "agent",
+      "who": "Marketing site",
+      "text": "Rebuilt the pricing page and pushed it to main."
+    },
+    {
+      "ts": "2026-01-01T08:54:00Z",
+      "kind": "user",
+      "who": "you",
+      "text": "خلي صفحة الأسعار تطابق الهوية الجديدة"
+    },
+    {
+      "ts": "2026-01-01T08:53:00Z",
+      "kind": "agent",
+      "who": "Billing API",
+      "text": "Refund endpoint is wired; tests green on staging."
+    },
+    {
+      "ts": "2026-01-01T08:49:00Z",
+      "kind": "agent",
+      "who": "Mobile app",
+      "text": "Offline cache landed on the release branch."
+    },
+    {
+      "ts": "2026-01-01T08:46:00Z",
+      "kind": "user",
+      "who": "you",
+      "text": "how long until the store build is ready?"
+    },
+    {
+      "ts": "2026-01-01T08:45:00Z",
+      "kind": "agent",
+      "who": "Mobile app",
+      "text": "Store build takes about forty minutes, I will pick it up when it lands."
+    },
+    {
+      "ts": "2026-01-01T08:41:00Z",
+      "kind": "agent",
+      "who": "Data pipeline",
+      "text": "Backfill dry run finished, 4.2M rows, no rejects."
+    },
+    {
+      "ts": "2026-01-01T08:37:00Z",
+      "kind": "user",
+      "who": "you",
+      "text": "خلّي الباكفيل يبدأ من أول الشهر"
+    },
+    {
+      "ts": "2026-01-01T08:29:00Z",
+      "kind": "agent",
+      "who": "Docs",
+      "text": "Getting-started page rewritten, six screenshots replaced."
+    },
+    {
+      "ts": "2026-01-01T08:16:00Z",
+      "kind": "agent",
+      "who": "Design system",
+      "text": "Light theme tokens are in, contrast checked on every pair."
+    },
+    {
+      "ts": "2026-01-01T08:08:00Z",
+      "kind": "user",
+      "who": "you",
+      "text": "pause the deploy stream until the runner is fixed"
+    },
+    {
+      "ts": "2026-01-01T08:07:00Z",
+      "kind": "agent",
+      "who": "Deploy pipeline",
+      "text": "Paused. The staging runner ran out of disk, nothing is queued."
+    },
+    {
+      "ts": "2026-01-01T08:02:00Z",
+      "kind": "agent",
+      "who": "Search service",
+      "text": "Ranking change is on a branch, waiting on the page size decision."
+    },
+    {
+      "ts": "2026-01-01T07:54:00Z",
+      "kind": "user",
+      "who": "you",
+      "text": "make the search results denser on mobile"
+    },
+    {
+      "ts": "2026-01-01T07:53:00Z",
+      "kind": "agent",
+      "who": "Search service",
+      "text": "Denser mobile results are on the branch with the ranking change."
+    },
+    {
+      "ts": "2026-01-01T07:46:00Z",
+      "kind": "agent",
+      "who": "Billing API",
+      "text": "Migration ran clean on staging, refunds next."
+    },
+    {
+      "ts": "2026-01-01T07:39:00Z",
+      "kind": "user",
+      "who": "you",
+      "text": "دوكس محتاجة مقدمة أوضح للـ API"
+    },
+    {
+      "ts": "2026-01-01T07:36:00Z",
+      "kind": "agent",
+      "who": "Docs",
+      "text": "API reference intro drafted, ready for a read."
+    },
+    {
+      "ts": "2026-01-01T07:24:00Z",
+      "kind": "agent",
+      "who": "Data pipeline",
+      "text": "Pipeline retried the failed shard and caught up."
+    },
+    {
+      "ts": "2026-01-01T07:16:00Z",
+      "kind": "user",
+      "who": "you",
+      "text": "any update on the pricing page?"
+    }
+  ],
+  "timeline": [
+    {
+      "label": "01:00",
+      "count": 18
+    },
+    {
+      "label": "02:00",
+      "count": 24
+    },
+    {
+      "label": "03:00",
+      "count": 31
+    },
+    {
+      "label": "04:00",
+      "count": 22
+    },
+    {
+      "label": "05:00",
+      "count": 27
+    },
+    {
+      "label": "06:00",
+      "count": 35
+    },
+    {
+      "label": "07:00",
+      "count": 25
+    },
+    {
+      "label": "08:00",
+      "count": 18
+    }
+  ],
+  "usage": {
+    "updated_at": "2026-01-01T09:00:00Z",
+    "day_end": "2026-01-01T23:59:59Z",
+    "percent_used": 62,
+    "streams": [
+      {
+        "name": "Marketing site",
+        "units_used": 11,
+        "units_total": 60,
+        "percent_used": 18
+      },
+      {
+        "name": "Billing API",
+        "units_used": 9,
+        "units_total": 60,
+        "percent_used": 15
+      },
+      {
+        "name": "Mobile app",
+        "units_used": 7,
+        "units_total": 60,
+        "percent_used": 12
+      },
+      {
+        "name": "Data pipeline",
+        "units_used": 6,
+        "units_total": 60,
+        "percent_used": 10
+      },
+      {
+        "name": "Docs",
+        "units_used": 4,
+        "units_total": 60,
+        "percent_used": 7
+      }
+    ]
   }
- ],
- "todos": [
-  {
-   "title": "Publish the pricing page",
-   "age_minutes": 42,
-   "owner": "agent"
-  },
-  {
-   "title": "Decide the production hostname",
-   "age_minutes": 18,
-   "owner": "user"
-  },
-  {
-   "title": "Add refund tests",
-   "age_minutes": 9,
-   "owner": "agent"
-  }
- ],
- "activity": [
-  {
-   "ts": "2026-01-01T08:57:00Z",
-   "kind": "agent",
-   "who": "Marketing site",
-   "text": "Rebuilt the pricing section and pushed it to main."
-  },
-  {
-   "ts": "2026-01-01T08:54:00Z",
-   "kind": "user",
-   "who": "you",
-   "text": "make the pricing section match the new brand"
-  },
-  {
-   "ts": "2026-01-01T08:52:00Z",
-   "kind": "agent",
-   "who": "Billing API",
-   "text": "Migration runs clean on staging, now wiring the refund endpoint."
-  },
-  {
-   "ts": "2026-01-01T08:31:00Z",
-   "kind": "agent",
-   "who": "Deploy pipeline",
-   "text": "Needs a hostname before the TLS certificate can be issued."
-  },
-  {
-   "ts": "2026-01-01T08:24:00Z",
-   "kind": "user",
-   "who": "you",
-   "text": "how long will the migration take?"
-  },
-  {
-   "ts": "2026-01-01T08:20:00Z",
-   "kind": "agent",
-   "who": "Docs",
-   "text": "Rewrote the getting-started page."
-  }
- ],
- "timeline": [
-  {
-   "label": "01:00",
-   "count": 0
-  },
-  {
-   "label": "02:00",
-   "count": 1
-  },
-  {
-   "label": "03:00",
-   "count": 0
-  },
-  {
-   "label": "04:00",
-   "count": 2
-  },
-  {
-   "label": "05:00",
-   "count": 3
-  },
-  {
-   "label": "06:00",
-   "count": 6
-  },
-  {
-   "label": "07:00",
-   "count": 5
-  },
-  {
-   "label": "08:00",
-   "count": 6
-  }
- ],
- "usage": {
-  "updated_at": "2026-01-01T09:00:00Z",
-  "day_end": "2026-01-01T23:59:59Z",
-  "percent_used": 62,
-  "streams": [
-   {
-    "name": "Marketing site",
-    "percent_used": 24,
-    "units_used": 4,
-    "units_total": 17
-   },
-   {
-    "name": "Billing API",
-    "percent_used": 19,
-    "units_used": 3,
-    "units_total": 17
-   },
-   {
-    "name": "Deploy pipeline",
-    "percent_used": 12,
-    "units_used": 2,
-    "units_total": 17
-   },
-   {
-    "name": "Docs",
-    "percent_used": 7,
-    "units_used": 1,
-    "units_total": 17
-   }
-  ]
- }
 }

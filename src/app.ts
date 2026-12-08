@@ -736,7 +736,7 @@ function streamRow(s: Stream): string {
     <td class="clip"><span dir="auto" title="${esc(summary)}">${esc(summary || '—')}</span></td>
     <td class="num">${relCell(s.last_active)}</td>
     <td class="num">${numCell(s.updates_window ?? 0)}</td>
-    <td class="c-links">${links || '<span class="dash">—</span>'}</td>
+    <td class="c-links">${links ? `<span class="link-row">${links}</span>` : '<span class="dash">—</span>'}</td>
     <td class="c-act"><button class="mini${paused ? '' : ' warn'}" type="button" data-control="${paused ? 'resume' : 'pause'}" data-slug="${esc(s.slug)}">${esc(paused ? t('resume') : t('pause'))}</button></td>
   </tr>`;
 }
@@ -903,7 +903,7 @@ function renderTodos() {
     .sort((a, b) => (b.age_minutes || 0) - (a.age_minutes || 0))
     .map((todo) => {
       const parts = partsFromSeconds((todo.age_minutes || 0) * 60);
-      const owner = todo.owner === 'user' ? t('you') : (todo.owner || '—');
+      const owner = todo.owner === 'user' ? t('you') : todo.owner === 'agent' ? t('agentOwner') : (todo.owner || '—');
       return `<tr>
         <td class="num">${numCell(parts.n, parts.label)}</td>
         <td class="clip"><span dir="auto" title="${esc(todo.title)}">${esc(todo.title)}</span></td>

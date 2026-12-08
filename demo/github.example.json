@@ -1,72 +1,103 @@
 {
- "demo": true,
- "fetched_at": "2026-01-01T09:00:00Z",
- "repos": [
-  {
-   "repo": "acme/site",
-   "open_prs": 2,
-   "error": null,
-   "commits": [
+  "demo": true,
+  "fetched_at": "2026-01-01T09:00:00Z",
+  "repos": [
     {
-     "sha": "a1b2c3d",
-     "message": "Rebuild the pricing section",
-     "date": "2026-01-01T08:56:00Z"
+      "repo": "acme/site",
+      "open_prs": 2,
+      "error": null,
+      "commits": [
+        {
+          "sha": "a1b2c3d",
+          "message": "Rebuild the pricing section",
+          "date": "2026-01-01T08:56:00Z"
+        },
+        {
+          "sha": "9f8e7d6",
+          "message": "Add plan comparison table",
+          "date": "2026-01-01T07:40:00Z"
+        },
+        {
+          "sha": "5c4b3a2",
+          "message": "Tighten the hero spacing",
+          "date": "2026-01-01T06:12:00Z"
+        }
+      ],
+      "prs": {
+        "open": 2,
+        "merged": 14,
+        "items": [
+          {
+            "number": 42,
+            "title": "Rebuild the pricing section",
+            "state": "open",
+            "draft": false,
+            "author": "acme-dev",
+            "updated_at": "2026-01-01T08:56:00Z"
+          },
+          {
+            "number": 41,
+            "title": "Plan comparison table",
+            "state": "open",
+            "draft": true,
+            "author": "acme-dev",
+            "updated_at": "2026-01-01T07:40:00Z"
+          }
+        ]
+      }
     },
     {
-     "sha": "9f8e7d6",
-     "message": "Add plan comparison table",
-     "date": "2026-01-01T07:40:00Z"
+      "repo": "acme/billing",
+      "open_prs": 0,
+      "error": null,
+      "commits": [
+        {
+          "sha": "0d9c8b7",
+          "message": "Refund endpoint scaffold",
+          "date": "2026-01-01T08:50:00Z"
+        },
+        {
+          "sha": "7e6d5c4",
+          "message": "Migration for invoice credits",
+          "date": "2026-01-01T05:05:00Z"
+        }
+      ],
+      "prs": {
+        "open": 0,
+        "merged": 6,
+        "items": []
+      }
     },
     {
-     "sha": "5c4b3a2",
-     "message": "Tighten the hero spacing",
-     "date": "2026-01-01T06:12:00Z"
+      "repo": "acme/app",
+      "open_prs": 1,
+      "error": null,
+      "commits": [
+        {
+          "sha": "c4d2a91",
+          "message": "Offline cache on the release branch",
+          "date": "2026-01-01T08:40:00Z"
+        },
+        {
+          "sha": "7f30be2",
+          "message": "Cache invalidation on reconnect",
+          "date": "2026-01-01T06:58:00Z"
+        }
+      ],
+      "prs": {
+        "open": 1,
+        "merged": 6,
+        "items": [
+          {
+            "number": 77,
+            "title": "Offline cache",
+            "state": "open",
+            "draft": false,
+            "author": "acme-dev",
+            "updated_at": "2026-01-01T08:40:00Z"
+          }
+        ]
+      }
     }
-   ],
-   "prs": {
-    "open": 2,
-    "merged": 14,
-    "items": [
-     {
-      "number": 42,
-      "title": "Rebuild the pricing section",
-      "state": "open",
-      "draft": false,
-      "author": "acme-dev",
-      "updated_at": "2026-01-01T08:56:00Z"
-     },
-     {
-      "number": 41,
-      "title": "Plan comparison table",
-      "state": "open",
-      "draft": true,
-      "author": "acme-dev",
-      "updated_at": "2026-01-01T07:40:00Z"
-     }
-    ]
-   }
-  },
-  {
-   "repo": "acme/billing",
-   "open_prs": 0,
-   "error": null,
-   "commits": [
-    {
-     "sha": "0d9c8b7",
-     "message": "Refund endpoint scaffold",
-     "date": "2026-01-01T08:50:00Z"
-    },
-    {
-     "sha": "7e6d5c4",
-     "message": "Migration for invoice credits",
-     "date": "2026-01-01T05:05:00Z"
-    }
-   ],
-   "prs": {
-    "open": 0,
-    "merged": 6,
-    "items": []
-   }
-  }
- ]
+  ]
 }
