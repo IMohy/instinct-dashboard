@@ -9,7 +9,7 @@ export type Dict = { [key: string]: string | readonly string[] | Dict };
 const DICT: Record<Lang, Dict> = {
   ar: {
     dir: 'rtl',
-    brand: 'لوحة الشغل',
+    brand: 'Instinct Dashboard',
     nav: {
       tabOverview: 'نظرة',
       tabStreams: 'خطوط',
@@ -161,7 +161,7 @@ const DICT: Record<Lang, Dict> = {
       hour: ['ساعة', 'ساعتين', 'ساعات', 'ساعة'],
       day: ['يوم', 'يومين', 'أيام', 'يوم'],
     },
-    loginTitle: 'لوحة الشغل',
+    loginTitle: 'Instinct Dashboard',
     loginBody: 'الصفحة دي فيها شغل ومحادثات خاصة. اكتب الباسورد مرة واحدة وهتفضل داخلة على الجهاز ده.',
     loginLabel: 'الباسورد',
     loginButton: 'دخول',
@@ -171,7 +171,7 @@ const DICT: Record<Lang, Dict> = {
   },
   en: {
     dir: 'ltr',
-    brand: 'Work dashboard',
+    brand: 'Instinct Dashboard',
     nav: {
       tabOverview: 'Overview',
       tabStreams: 'Streams',
@@ -323,7 +323,7 @@ const DICT: Record<Lang, Dict> = {
       hour: ['hour', 'hours', 'hours', 'hours'],
       day: ['day', 'days', 'days', 'days'],
     },
-    loginTitle: 'Work dashboard',
+    loginTitle: 'Instinct Dashboard',
     loginBody: 'This page holds private work and conversations. Enter the password once and this device stays signed in.',
     loginLabel: 'Password',
     loginButton: 'Sign in',

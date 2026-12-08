@@ -81,7 +81,7 @@ function connectText(state, url) {
   return `
 Tell your agent (paste this):
 
-  The work dashboard is running at ${url}. Connect to it: read SETUP.md in
+  The Instinct Dashboard is running at ${url}. Connect to it: read SETUP.md in
   https://github.com/IMohy/instinct-dashboard, then push a status payload to
   ${url}/api/status every ten minutes and drain ${url}/api/commands/next on the
   same tick. Get the agent token with:
@@ -101,7 +101,7 @@ The login password is separate and belongs to you, not the agent.
 function banner(state, fresh, url) {
   const lines = [
     '',
-    '  Work dashboard',
+    '  Instinct Dashboard',
     '  ──────────────────────────────────────────────',
     `  open        ${url}`,
   ];

@@ -1,8 +1,8 @@
-# Connect an agent to the work dashboard
+# Connect an agent to the Instinct Dashboard
 
 ## Paste this to your agent
 
-> Connect to my work dashboard. Clone `https://github.com/IMohy/instinct-dashboard`
+> Connect to my Instinct Dashboard. Clone `https://github.com/IMohy/instinct-dashboard`
 > and read `SETUP.md` in it. Get the dashboard URL and its single agent token by
 > running `npx --yes github:IMohy/instinct-dashboard connect --json` on this
 > machine; it prints `{ "url": ..., "agent_token": ... }`. Then push a status

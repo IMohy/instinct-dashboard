@@ -1,4 +1,4 @@
-# instinct-dashboard
+# Instinct Dashboard
 
 A small, self-hosted page that answers one question: **what is the agent doing right now, and where does each piece of work stand?**
 
@@ -66,7 +66,7 @@ sign in.
 
 Then tell your agent, in your own words:
 
-> Connect to my work dashboard. Clone https://github.com/IMohy/instinct-dashboard
+> Connect to my Instinct Dashboard. Clone https://github.com/IMohy/instinct-dashboard
 > and read SETUP.md. Get the URL and the single agent token with
 > `npx --yes github:IMohy/instinct-dashboard connect --json`, then push status
 > every ten minutes and drain the command queue on the same tick. Do not ask me

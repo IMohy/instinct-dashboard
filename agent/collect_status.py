@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a status payload for the work dashboard from Instinct's own record.
+"""Build a status payload for the Instinct Dashboard from Instinct's own record.
 
 Everything here comes from recorded events, task rows and todo rows; nothing is
 invented, and nothing private leaves the script:

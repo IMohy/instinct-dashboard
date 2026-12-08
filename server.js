@@ -310,7 +310,7 @@ function bearer(req) {
 const ghCache = { at: 0, data: null };
 
 async function fetchJson(url) {
-  const headers = { accept: 'application/vnd.github+json', 'user-agent': 'work-dashboard' };
+  const headers = { accept: 'application/vnd.github+json', 'user-agent': 'instinct-dashboard' };
   if (GH_TOKEN) headers.authorization = `Bearer ${GH_TOKEN}`;
   const res = await fetch(url, { headers, signal: AbortSignal.timeout(9000) });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
