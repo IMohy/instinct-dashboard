@@ -425,6 +425,11 @@ export function setLang(next: string, root: ParentNode = document): Lang {
   html.lang = lang;
   html.dir = String(DICT[lang].dir ?? 'rtl');
   applyStaticText(root);
+  root.querySelectorAll('[data-theme-set]').forEach((btn) => {
+    const label = btn.querySelector('.sw-name');
+    const text = label?.textContent?.trim();
+    if (text) btn.setAttribute('aria-label', text);
+  });
   root.querySelectorAll('[data-lang-switch]').forEach((btn) => {
     btn.textContent = lang === 'ar' ? 'EN' : 'AR';
     btn.setAttribute('aria-label', lang === 'ar' ? 'Switch to English' : 'التبديل للعربية');

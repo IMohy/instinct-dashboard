@@ -960,7 +960,8 @@ button.mini:focus-visible,
   .side-foot { flex-direction: row; align-items: center; gap: 6px; padding: 0; border: 0; }
   .side-foot .side-block { display: flex; align-items: center; gap: 6px; }
   .side-foot .side-label { display: none; }
-  .theme-btn { height: 30px; padding: 0 6px; font-size: 9px; letter-spacing: 0.02em; }
+  .theme-btn { width: 32px; height: 30px; padding: 0; justify-content: center; }
+  .theme-btn .sw-name { display: none; }
   .lang-btn, .signout { min-height: 30px; padding: 0 8px; font-size: var(--t-micro); }
 
   .tabs {
