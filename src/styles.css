@@ -970,7 +970,10 @@ button.mini:focus-visible,
   .card-head { flex-wrap: wrap; }
   .title-doodle svg { width: 92px; }
 
-  body { padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
+  /* the floating bar sits 10px off the edge and its active plate lifts 12px,
+     so the page needs room for the whole object plus a little air on every route */
+  body { padding-bottom: calc(112px + env(safe-area-inset-bottom, 0px)); }
+  main { padding-bottom: 8px; }
 
   /* the shell is a two-column grid with min-height:100vh on desktop. Stacked
      on a phone, its auto rows stretch to fill that height, which turned the
