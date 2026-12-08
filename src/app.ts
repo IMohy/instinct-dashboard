@@ -308,18 +308,28 @@ function applySort(table: HTMLTableElement): void {
     th.classList.toggle('desc', active && st!.dir === -1);
   });
   if (!st) return;
-  // grouped tables keep their group headings in separate bodies, so each group
-  // is ordered on its own instead of rows jumping between groups
-  Array.from(table.tBodies).forEach((section) => {
-    const rows = Array.from(section.rows);
-    rows.sort((a, b) => {
-      const av = sortValue(a.cells[st.col] as HTMLTableCellElement);
-      const bv = sortValue(b.cells[st.col] as HTMLTableCellElement);
-      if (typeof av === 'number' && typeof bv === 'number') return (av - bv) * st.dir;
-      return String(av).localeCompare(String(bv), getLang() === 'ar' ? 'ar' : 'en', { numeric: true }) * st.dir;
+  // sorting promises one order for the whole table, so a grouped table is
+  // flattened the moment it is sorted: every data row into one body, group
+  // headings dropped. A refresh re-renders grouped HTML and this runs again.
+  if (table.tBodies.length > 1 || table.querySelector('tr.grp')) {
+    const first = table.tBodies[0];
+    Array.from(table.tBodies).forEach((section) => {
+      if (section === first) return;
+      Array.from(section.rows).forEach((r) => first.appendChild(r));
+      section.remove();
     });
-    rows.forEach((r) => section.appendChild(r));
+    Array.from(first.querySelectorAll('tr.grp')).forEach((r) => r.remove());
+  }
+  const target = table.tBodies[0];
+  if (!target) return;
+  const rows = Array.from(target.rows);
+  rows.sort((a, b) => {
+    const av = sortValue(a.cells[st.col] as HTMLTableCellElement);
+    const bv = sortValue(b.cells[st.col] as HTMLTableCellElement);
+    if (typeof av === 'number' && typeof bv === 'number') return (av - bv) * st.dir;
+    return String(av).localeCompare(String(bv), getLang() === 'ar' ? 'ar' : 'en', { numeric: true }) * st.dir;
   });
+  rows.forEach((r) => target.appendChild(r));
 }
 
 function applyAllSorts(): void {
@@ -366,9 +376,9 @@ const COLS_QUEUE: ColSpec[] = [
 
 const COLS_STATES: ColSpec[] = [
   { w: 'auto', k: 'col.state' },
-  { w: '84px', k: 'col.streams', end: true },
-  { w: '84px', k: 'col.updates', end: true },
-  { w: '30%', cls: 'share' },
+  { w: '58px', k: 'col.streams', end: true },
+  { w: '62px', k: 'col.updates', end: true },
+  { w: '22%', cls: 'share' },
 ];
 
 function colsStreams(hours: number): ColSpec[] {
@@ -722,7 +732,7 @@ function streamRow(s: Stream): string {
   const changed = view.lastStates[s.slug] && view.lastStates[s.slug] !== s.state;
   const flash = changed && !reduceMotion && !smallScreen.matches ? ' flash' : '';
   return `<tr class="${paused ? 'paused' : ''}${flash}" data-slug="${esc(s.slug)}">
-    <td class="strong"><span dir="auto">${esc(s.name)}</span>${paused ? ` <span class="pill paused">${esc(t('pausedByYou'))}</span>` : ''}</td>
+    <td class="strong clip"><div class="cell-name"><span class="nm" dir="auto" title="${esc(s.name)}">${esc(s.name)}</span>${paused ? `<span class="pill paused">${esc(t('pausedByYou'))}</span>` : ''}</div></td>
     <td class="clip"><span dir="auto" title="${esc(summary)}">${esc(summary || '—')}</span></td>
     <td class="num">${relCell(s.last_active)}</td>
     <td class="num">${numCell(s.updates_window ?? 0)}</td>
