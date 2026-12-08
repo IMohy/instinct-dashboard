@@ -57,6 +57,8 @@
   --surface-2: #f4f2ea;
   --surface-3: #edeae0;
   --sheen: rgba(255, 255, 255, 0.8);
+  --shadow-ink: rgba(52, 38, 26, 0.16);
+  --line-strong: rgba(52, 38, 26, 0.28);
   --line: rgba(20, 20, 19, 0.14);
   --line-strong: rgba(20, 20, 19, 0.3);
   --shadow: 0 1px 0 rgba(20, 20, 19, 0.03);
@@ -90,6 +92,8 @@
   --surface-2: #0e1116;
   --surface-3: #131820;
   --sheen: rgba(255, 255, 255, 0.07);
+  --shadow-ink: rgba(0, 0, 0, 0.5);
+  --line-strong: rgba(255, 255, 255, 0.14);
   --line: rgba(255, 255, 255, 0.08);
   --line-strong: rgba(255, 255, 255, 0.16);
   --shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
@@ -122,6 +126,8 @@
   --surface-2: #121a16;
   --surface-3: #18221d;
   --sheen: rgba(255, 255, 255, 0.07);
+  --shadow-ink: rgba(0, 0, 0, 0.5);
+  --line-strong: rgba(255, 255, 255, 0.14);
   --line: rgba(224, 232, 226, 0.1);
   --line-strong: rgba(224, 232, 226, 0.2);
   --shadow: inset 0 1px 0 rgba(224, 232, 226, 0.04);
