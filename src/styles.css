@@ -477,7 +477,7 @@ button { font: inherit; color: inherit; }
   top: 0;
   z-index: 1;
   padding: 7px var(--pad);
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--text);
   background: var(--surface-2);
   font-family: var(--font-num);
   font-size: var(--t-micro);
@@ -491,6 +491,32 @@ button { font: inherit; color: inherit; }
 
 .tbl thead th .unit { color: var(--faint); opacity: 0.85; margin-inline-start: 5px; letter-spacing: 0.04em; text-transform: none; }
 .tbl thead th.num { text-align: end; }
+
+/* sortable headers: the whole label is the target, and the caret is a
+   triangle, not an arrow, so right-to-left reading never flips its meaning */
+.tbl thead th .th-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  justify-content: flex-start;
+  padding: 0;
+  background: none;
+  border: 0;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.tbl thead th.num .th-sort { justify-content: flex-end; }
+.tbl thead th .th-sort:hover { color: var(--text); }
+.tbl thead th .th-sort:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
+.tbl thead th .caret { display: inline-block; width: 12px; height: 12px; font-size: 9px; line-height: 12px; opacity: 0; }
+.tbl thead th.sorted .caret { opacity: 1; }
+.tbl thead th.sorted { color: var(--text); }
+.tbl thead th.asc .caret::before { content: '\25B2'; }
+.tbl thead th.desc .caret::before { content: '\25BC'; }
 
 .tbl td {
   height: var(--row);
@@ -744,7 +770,7 @@ body.refreshing #ov-activity { opacity: 0.9; }
   transition: border-color var(--dur) var(--ease);
 }
 .command-form input::placeholder { color: var(--faint); }
-.command-form input:focus { border-color: var(--line-strong); outline: 2px solid var(--accent-strong); outline-offset: 1px; }
+.command-form input:focus { border-color: var(--text); outline: 2px solid var(--accent-strong); outline-offset: 1px; }
 .command-form input[aria-invalid='true'] { border-color: var(--stopped); }
 .command-form .btn { height: 32px; }
 
@@ -787,7 +813,7 @@ body.auth { display: grid; place-items: center; min-height: 100vh; padding: 24px
   font-family: var(--font-ui);
   font-size: var(--t-base);
 }
-.auth-card input:focus { border-color: var(--line-strong); outline: 2px solid var(--accent-strong); outline-offset: 1px; }
+.auth-card input:focus { border-color: var(--text); outline: 2px solid var(--accent-strong); outline-offset: 1px; }
 .auth-card button {
   margin-top: 6px;
   height: 36px;
@@ -874,9 +900,10 @@ button.mini,
   color: var(--text);
   background: var(--surface-2);
   border: 1px solid var(--line-strong, var(--line));
-  border-radius: 3px;
-  box-shadow: var(--sh-2);
-  transition: transform 120ms var(--ease), box-shadow 120ms var(--ease), background 120ms var(--ease), color 120ms var(--ease);
+  border-radius: var(--radius);
+  box-shadow: var(--sh-1);
+  transition: transform var(--dur-quick) var(--ease-standard), box-shadow var(--dur-quick) var(--ease-standard),
+    background-color var(--dur-quick) var(--ease-standard), color var(--dur-quick) var(--ease-standard);
   cursor: pointer;
 }
 
@@ -888,7 +915,7 @@ button.mini:hover,
 #refresh-btn:hover,
 .tab:hover {
   transform: translate(-1px, -1px);
-  box-shadow: var(--sh-3);
+  box-shadow: var(--sh-2);
   background: var(--surface-3);
 }
 
@@ -899,8 +926,10 @@ button.mini:active,
 .signout:active,
 #refresh-btn:active,
 .tab:active {
-  transform: translate(1px, 1px);
-  box-shadow: var(--sh-1);
+  transform: translate(3px, 3px);
+  box-shadow: none;
+  transition-duration: var(--dur-instant);
+  transition-timing-function: var(--ease-press);
 }
 
 .btn:focus-visible,

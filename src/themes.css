@@ -36,18 +36,33 @@
   --t-title: 26px;
   --t-num: 34px;
   --track: 0.1em;
-  --radius: 10px;
+  --radius: 12px;
   --radius-sm: 6px;
+  --radius-panel: 16px;
+  --radius-card: 24px;
   --pad: 14px;
   --row: 40px;
   --pill-radius: 999px;
-  --dur: 420ms;
-  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  /* motion ladder from the design spec: instant for press, quick for hover,
+     base for panels, reveal for entrances, scene for large media */
+  --dur-instant: 80ms;
+  --dur-quick: 150ms;
+  --dur-base: 240ms;
+  --dur-reveal: 480ms;
+  --dur-scene: 720ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-enter: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --ease-press: cubic-bezier(0.3, 0, 0.2, 1);
+  --dur: var(--dur-reveal);
+  --ease: var(--ease-standard);
   /* one three-step shadow scale for every control, so the retro language is a
      single mechanism rather than a value per component */
-  --sh-1: 1px 1px 0 var(--shadow-ink, rgba(0, 0, 0, 0.16));
-  --sh-2: 2px 2px 0 var(--shadow-ink, rgba(0, 0, 0, 0.16));
-  --sh-3: 3px 3px 0 var(--shadow-ink, rgba(0, 0, 0, 0.16));
+  /* the spec's offset shadows: 3 / 5 / 8px, colour chosen per component */
+  --shadow-color: var(--sand, #d8c7b4);
+  --sh-1: 3px 3px 0 var(--shadow-color);
+  --sh-2: 5px 5px 0 var(--shadow-color);
+  --sh-3: 8px 8px 0 var(--shadow-color);
 }
 
 /* 01 · Paper. The default: warm cream, near-black ink, terracotta accent, sand
@@ -63,26 +78,28 @@
   --surface-3: #edeae0;
   --sheen: rgba(255, 255, 255, 0.8);
   --shadow-ink: rgba(52, 38, 26, 0.16);
-  --line: rgba(20, 20, 19, 0.22);
-  /* olive at 3.29:1 on paper: the line an input border or a focus ring needs */
-  --line-strong: #6b6f4e;
+  /* --line is the decorative hairline (#e2ddd1, 1.29:1) and never carries
+     meaning. Anything meaningful (input border, focus, selected row, the
+     sorted column) uses --line-strong, which is the spec's olive. */
+  --line: #e2ddd1;
+  --line-strong: var(--olive);
   --shadow: 0 1px 0 rgba(20, 20, 19, 0.03);
   --text: #141413;
   --dim: #55534c;
-  --faint: #6e6b62;
+  --faint: #6c675c;
   --accent: #d97757;
   /* terracotta as ink, 5.19:1 on paper */
   --accent-strong: #a94f2c;
   --accent-soft: rgba(217, 119, 87, 0.13);
   /* ink on a terracotta fill, 5.90:1 */
-  --accent-ink: #1a1207;
+  --accent-ink: var(--text);
   --working: #4f6b45;
   --waiting: #b4623f;
   --quiet: #8a877e;
   --stopped: #a03a30;
   --danger: #a03a30;
-  --sand: #c8b79a;
-  --olive: #6b6f4e;
+  --sand: #d8c7b4;
+  --olive: #8a8b7a;
   --glow: 0.5;
   --grain: 0.38;
   --grain-blend: multiply;
@@ -133,7 +150,6 @@
   --surface-3: #18221d;
   --sheen: rgba(255, 255, 255, 0.07);
   --shadow-ink: rgba(0, 0, 0, 0.5);
-  --line-strong: rgba(255, 255, 255, 0.14);
   --line: rgba(224, 232, 226, 0.1);
   --line-strong: rgba(224, 232, 226, 0.2);
   --shadow: inset 0 1px 0 rgba(224, 232, 226, 0.04);

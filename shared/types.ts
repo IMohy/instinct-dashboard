@@ -48,11 +48,18 @@ export interface UsageStream {
 }
 
 export interface Usage {
-  percent_used?: number | null;
+  /* the shape the heartbeat pushes: used today, what is left, the window it
+     closes at, when the number was read, and whether that read is stale */
+  percent_used_today?: number | null;
   percent_remaining?: number | null;
-  streams?: UsageStream[];
+  window_ends_at?: string | null;
+  read_at?: string | null;
+  stale?: boolean | null;
+  /* older aliases, kept so a push in the previous shape still reads */
+  percent_used?: number | null;
   updated_at?: string | null;
   day_end?: string | null;
+  streams?: UsageStream[];
 }
 
 export interface Counts {

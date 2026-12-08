@@ -225,12 +225,16 @@ function partsFromSeconds(seconds: number): { n: number; unit: string; label: st
 function relCell(iso?: string | null): string {
   const p = relParts(iso);
   if (!p) return '<span class="dash">—</span>';
-  return `<span class="n">${p.n}</span><span class="u">${esc(p.label)}</span>`;
+  const at = iso ? Date.parse(iso) : NaN;
+  const v = Number.isFinite(at) ? ` data-v="${at}"` : '';
+  return `<span class="n"${v}>${p.n}</span><span class="u">${esc(p.label)}</span>`;
 }
 
 function numCell(n: number | string | null | undefined, label?: string): string {
   if (n === null || n === undefined) return '<span class="dash">—</span>';
-  return `<span class="n">${esc(n)}</span>${label ? `<span class="u">${esc(label)}</span>` : ''}`;
+  const raw = Number(n);
+  const v = Number.isFinite(raw) ? ` data-v="${raw}"` : '';
+  return `<span class="n"${v}>${esc(n)}</span>${label ? `<span class="u">${esc(label)}</span>` : ''}`;
 }
 
 function doodleEmpty(text: string, kind: 'check' | 'loop' = 'check'): string {
@@ -257,12 +261,65 @@ interface ColSpec {
 
 function tbl(cols: ColSpec[]): string {
   const group = `<colgroup>${cols.map((c) => `<col style="width:${c.w}">`).join('')}</colgroup>`;
-  const head = cols.map((c) => {
+  const head = cols.map((c, i) => {
     const cls = [c.end ? 'num' : '', c.cls || '', c.hideSm ? 'hide-sm' : ''].filter(Boolean).join(' ');
     const unit = c.unit ? `<span class="unit">${esc(c.unit)}</span>` : '';
-    return `<th${cls ? ` class="${cls}"` : ''}>${c.k ? esc(t(c.k)) : ''}${unit}</th>`;
+    const label = `${c.k ? esc(t(c.k)) : ''}${unit}`;
+    // every named column sorts; the action column holds a button, not data
+    const sortable = Boolean(c.k) && c.cls !== 'c-act';
+    const inner = sortable
+      ? `<button class="th-sort" type="button" data-col="${i}">${label}<span class="caret" aria-hidden="true"></span></button>`
+      : label;
+    return `<th${cls ? ` class="${cls}"` : ''}${sortable ? ' aria-sort="none"' : ''}>${inner}</th>`;
   }).join('');
   return `${group}<thead><tr>${head}</tr></thead>`;
+}
+
+/* ---------- table sorting ----------
+   One sort state per table, keyed by the table's class list, so a re-render
+   keeps the column the reader picked. The caret is a triangle rather than an
+   arrow: in a right-to-left table an arrow would read as the opposite of what
+   it means. */
+
+type SortState = { col: number; dir: 1 | -1 };
+const SORTS = new Map<string, SortState>();
+
+function sortValue(cell: HTMLTableCellElement): string | number {
+  const raw = cell.dataset.v ?? cell.querySelector('[data-v]')?.getAttribute('data-v') ?? '';
+  if (raw !== '') {
+    const n = Number(raw);
+    return Number.isFinite(n) ? n : raw;
+  }
+  return (cell.textContent || '').trim();
+}
+
+function applySort(table: HTMLTableElement): void {
+  const key = table.className;
+  const st = SORTS.get(key);
+  const head = table.tHead?.rows[0];
+  const body = table.tBodies[0];
+  if (!head || !body) return;
+  Array.from(head.cells).forEach((th) => {
+    const btn = th.querySelector('.th-sort');
+    const active = st ? Number(btn?.getAttribute('data-col')) === st.col : false;
+    if (btn) th.setAttribute('aria-sort', active ? (st!.dir === 1 ? 'ascending' : 'descending') : 'none');
+    th.classList.toggle('sorted', active);
+    th.classList.toggle('asc', active && st!.dir === 1);
+    th.classList.toggle('desc', active && st!.dir === -1);
+  });
+  if (!st) return;
+  const rows = Array.from(body.rows);
+  rows.sort((a, b) => {
+    const av = sortValue(a.cells[st.col] as HTMLTableCellElement);
+    const bv = sortValue(b.cells[st.col] as HTMLTableCellElement);
+    if (typeof av === 'number' && typeof bv === 'number') return (av - bv) * st.dir;
+    return String(av).localeCompare(String(bv), getLang() === 'ar' ? 'ar' : 'en', { numeric: true }) * st.dir;
+  });
+  rows.forEach((r) => body.appendChild(r));
+}
+
+function applyAllSorts(): void {
+  document.querySelectorAll<HTMLTableElement>('table.tbl').forEach((tb) => applySort(tb));
 }
 
 const COLS_USAGE: ColSpec[] = [
@@ -576,21 +633,32 @@ function renderUsage() {
   const payload = view.status && view.status.payload;
   const usage = payload && payload.usage;
 
-  if (!usage || typeof usage.percent_used !== 'number') {
+  // the heartbeat's own names come first (percent_used_today, read_at,
+  // window_ends_at, stale); the older aliases stay so either shape reads
+  const usedRaw = usage
+    ? typeof usage.percent_used_today === 'number'
+      ? usage.percent_used_today
+      : typeof usage.percent_used === 'number'
+        ? usage.percent_used
+        : null
+    : null;
+
+  if (!usage || usedRaw === null) {
     box.innerHTML = doodleEmpty(t('noUsage'), 'loop');
     if (hint) hint.textContent = '';
     return;
   }
 
-  const used = Math.max(0, Math.min(100, Math.round(Number(usage.percent_used))));
+  const used = Math.max(0, Math.min(100, Math.round(Number(usedRaw))));
   const left = Math.max(0, 100 - used);
-  const asOf = usage.updated_at || payload.generated_at;
-  const ageSeconds = asOf ? (Date.now() - Date.parse(asOf)) / 1000 : null;
-  const stale = ageSeconds === null || ageSeconds > 1200;
-  const end = usage.day_end ? Date.parse(usage.day_end) : null;
+  const readIso = usage.read_at || usage.updated_at || payload.generated_at;
+  const endIso = usage.window_ends_at || usage.day_end;
+  const ageSeconds = readIso ? (Date.now() - Date.parse(readIso)) / 1000 : null;
+  const stale = usage.stale === true || ageSeconds === null || ageSeconds > 1200;
+  const end = endIso ? Date.parse(endIso) : null;
   const leftParts = end !== null && Number.isFinite(end) ? dayLeft(end - Date.now()) : null;
 
-  if (hint) hint.textContent = asOf ? t('asOf', { when: agoFromIso(asOf) }) : '';
+  if (hint) hint.textContent = readIso ? t('readIso', { when: agoFromIso(readIso) }) : '';
 
   const remaining = typeof usage.percent_remaining === 'number'
     ? Math.max(0, Math.min(100, Math.round(usage.percent_remaining)))
@@ -601,8 +669,8 @@ function renderUsage() {
     if (Number.isNaN(at.getTime())) return '';
     return at.toLocaleTimeString(getLang() === 'ar' ? 'ar-EG' : 'en-GB', { hour: '2-digit', minute: '2-digit' });
   };
-  const readAt = clock(asOf);
-  const endsAt = clock(usage.day_end);
+  const readAt = clock(readIso);
+  const endsAt = clock(endIso);
 
   const streams = (usage.streams || []).slice()
     .sort((a, b) => (Number(b.percent_used) || 0) - (Number(a.percent_used) || 0));
@@ -630,7 +698,7 @@ function renderUsage() {
       ${readAt ? `<span>${esc(t('usageReadAt', { time: readAt }))}</span>` : ''}
       ${endsAt ? `<span>${esc(t('usageEnds', { time: endsAt }))}</span>` : ''}
     </p>
-    ${stale ? `<p class="usage-stale">${esc(t('usageStale', { when: asOf ? agoFromIso(asOf) : '—' }))}</p>` : ''}
+    ${stale ? `<p class="usage-stale">${esc(t('usageStale', { when: readIso ? agoFromIso(readIso) : '—' }))}</p>` : ''}
     ${streams.length ? `<div class="table-wrap"><table class="tbl usage-tbl">${tbl(COLS_USAGE)}
       <tbody>${rows}</tbody>
     </table></div>` : doodleEmpty(t('noUsageStreams'), 'loop')}
@@ -1082,6 +1150,7 @@ function renderAll() {
   renderGithub();
   renderPrs();
   renderNavCounts();
+  applyAllSorts();
   if (firstLoad) {
     firstLoad = false;
     document.body.classList.add('ready');
@@ -1089,6 +1158,17 @@ function renderAll() {
 }
 
 /* ---------- wiring ---------- */
+
+document.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest('.th-sort');
+  const table = btn?.closest('table') as HTMLTableElement | null;
+  if (!btn || !table) return;
+  const col = Number(btn.getAttribute('data-col'));
+  const cur = SORTS.get(table.className);
+  const dir: 1 | -1 = cur && cur.col === col && cur.dir === 1 ? -1 : 1;
+  SORTS.set(table.className, { col, dir });
+  applySort(table);
+});
 
 document.querySelectorAll<HTMLElement>('[data-theme-set]').forEach((btn) => {
   btn.addEventListener('click', () => applyTheme(btn.dataset.themeSet ?? ''));
