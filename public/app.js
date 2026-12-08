@@ -11,6 +11,8 @@ const SECTIONS = ['overview', 'streams', 'todos', 'commands', 'activity'];
 const THEMES = ['retro', 'graphite', 'spruce'];
 const THEME_KEY = 'dash.theme';
 
+let firstLoad = true;
+
 const view = {
   status: null,      // /api/status
   commands: [],      // /api/commands
@@ -162,7 +164,53 @@ function doodleEmpty(text, kind = 'check') {
     check: '<svg viewBox="0 0 40 26" width="34" height="22" aria-hidden="true"><path d="M3 15c4 1 6 4 8 7 3-9 8-15 15-19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M28 5c4-1 7-1 9 1" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" opacity=".55"/></svg>',
     loop: '<svg viewBox="0 0 40 26" width="34" height="22" aria-hidden="true"><path d="M6 18c-3-6 2-13 9-13 6 0 9 4 9 8 0 5-5 8-9 6-3-2-2-6 1-7 5-2 11 1 14 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
   };
-  return `<div class="empty">${paths[kind] || paths.check}<span>${esc(text)}</span></div>`;
+  return `<div class="empty">${paths[kind] || paths.check}<div class="empty-text"><p class="empty-title">${esc(text)}</p><p class="empty-sub">${esc(t('emptySub'))}</p></div></div>`;
+}
+
+/* ---------- skeletons ---------- */
+
+function sk(width, cls = '') {
+  return `<span class="sk ${cls}" style="width:${width}"></span>`;
+}
+
+function skTable(cols, rows = 4) {
+  const body = Array.from({ length: rows }, () => `<tr class="sk-row">${cols.map((w) => `<td>${sk(w)}</td>`).join('')}</tr>`).join('');
+  return `<table class="tbl sk-tbl"><tbody>${body}</tbody></table>`;
+}
+
+function skList(rows = 4) {
+  return Array.from({ length: rows }, (_, i) => `<div class="need sk-need">
+      <span class="sk sk-dot"></span>
+      <span class="sk" style="width:${58 - (i % 3) * 12}%"></span>
+      <span class="sk" style="width:64px"></span>
+    </div>`).join('');
+}
+
+// The loading shape of every card: same rows, same columns, so nothing jumps
+// when the real payload lands.
+function renderSkeletons() {
+  const targets = {
+    signal: `<div class="bars">${Array.from({ length: 8 }, (_, i) => `<div class="bar"><b class="sk sk-count"></b><span class="col"><i class="sk sk-bar" style="--h:${20 + ((i * 37) % 70)}%"></i></span></div>`).join('')}</div>`,
+    usage: `<div class="usage-top"><div class="sk sk-big"></div><div class="usage-legend">${sk('120px')}</div></div><div class="sk sk-meter"></div>${skTable(['46%', '16%', '22%', '16%'], 3)}`,
+    needs: skList(3),
+    'ov-activity': skList(5),
+    'streams-table': skTable(['24%', '52%', '12%', '8%'], 5),
+    'todos-table': skTable(['12%', '70%', '16%'], 4),
+    'queue-table': skTable(['34%', '16%', '12%', '28%'], 3),
+    'activity-table': skTable(['11%', '17%', '70%'], 6),
+    'github-table': skTable(['14%', '12%', '74%'], 4),
+    'prs-table': skTable(['62%', '18%', '20%'], 3),
+  };
+  Object.entries(targets).forEach(([id, html]) => {
+    const box = el(id);
+    if (box) box.innerHTML = html;
+  });
+  ['working', 'waiting', 'todos', 'updates'].forEach((k) => {
+    const node = el(`kpi-${k}`);
+    if (node) node.innerHTML = '<span class="sk sk-num"></span>';
+    const sub = el(`kpi-${k}-sub`);
+    if (sub) sub.innerHTML = '<span class="sk sk-sub"></span>';
+  });
 }
 
 /* ---------- routing ---------- */
@@ -198,6 +246,7 @@ function showSection(name) {
 }
 
 function sectionSub(name) {
+  if (!view.status) return t('loadingLine');
   const payload = view.status && view.status.payload;
   const counts = (payload && payload.counts) || {};
   const streams = (payload && payload.streams) || [];
@@ -226,6 +275,7 @@ function renderFreshness() {
   const age = info ? info.age_seconds : null;
   const button = el('refresh-btn');
 
+  document.body.classList.toggle('refreshing', Boolean(view.refresh && view.refresh.phase === 'waiting'));
   if (view.refresh && view.refresh.phase === 'waiting') {
     ring.className = 'live-ring busy';
     text.textContent = t('refreshing');
@@ -662,6 +712,12 @@ async function startRefresh() {
   if (!command) return;
   view.refresh = { since, until: Date.now() + 150000, phase: 'waiting', id: command.id };
   view.countdown = 2;
+  // the tables that the next payload will replace go back to their loading shape
+  view.signatures = {};
+  ['streams-table', 'todos-table', 'activity-table', 'needs', 'ov-activity'].forEach((id) => {
+    const box = el(id);
+    if (box) box.innerHTML = id.endsWith('table') ? skTable(['30%', '50%', '20%'], 3) : skList(3);
+  });
   renderFreshness();
 }
 
@@ -891,6 +947,10 @@ function renderAll() {
   renderGithub();
   renderPrs();
   renderNavCounts();
+  if (firstLoad) {
+    firstLoad = false;
+    document.body.classList.add('ready');
+  }
 }
 
 /* ---------- wiring ---------- */
@@ -965,7 +1025,8 @@ function tick() {
 applyTheme(initialTheme(), { persist: false });
 setLang(detectLang());
 showSection(sectionFromHash());
-renderAll();
+renderSkeletons();
+renderNavCounts();
 loadStatus();
 loadCommands();
 loadGithub();

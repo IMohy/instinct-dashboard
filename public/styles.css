@@ -11,6 +11,7 @@ html, body { height: 100%; }
 
 body {
   margin: 0;
+  text-align: start;
   background-color: var(--bg);
   background-image: var(--bg-image);
   background-attachment: fixed;
@@ -643,6 +644,47 @@ button { font: inherit; color: inherit; }
 .empty { display: flex; align-items: center; gap: 10px; padding: 16px var(--pad); color: var(--faint); font-size: var(--t-sm); }
 .empty svg { flex: none; color: var(--accent); opacity: 0.85; }
 
+/* ---------- loading ---------- */
+
+.sk {
+  display: block;
+  position: relative;
+  height: 10px;
+  border-radius: 4px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+.sk::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, var(--sheen), transparent);
+  transform: translateX(-100%);
+  animation: shimmer 1.5s var(--ease) infinite;
+}
+@keyframes shimmer { to { transform: translateX(100%); } }
+
+.sk-num { height: calc(var(--t-num) * 0.62); width: 68px; border-radius: 6px; margin: 6px 0 8px; }
+.sk-sub { height: 8px; width: 70%; }
+.sk-big { height: calc(var(--t-num) * 0.62); width: 84px; border-radius: 6px; }
+.sk-meter { height: 6px; margin: 10px 0 8px; border-radius: 6px; }
+.sk-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.sk-need { grid-template-columns: 7px minmax(0, 1fr) 64px; }
+.sk-count { height: 8px; width: 60%; margin-inline: auto; }
+.bar .col i.sk-bar { height: var(--h); background: var(--surface-3); transform: none; opacity: 1; border-radius: 2px 2px 0 0; }
+.sk-tbl td { height: var(--row); }
+.sk-tbl .sk { width: 100%; }
+
+.tbl tbody, .needs, .signal, .usage { transition: opacity var(--dur) var(--ease); }
+body.refreshing #streams-table, body.refreshing #todos-table,
+body.refreshing #activity-table, body.refreshing #needs,
+body.refreshing #ov-activity { opacity: 0.9; }
+
+.card .empty { align-items: flex-start; gap: 12px; padding: 22px var(--pad); }
+.empty-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.empty-title { font-family: var(--font-head); font-size: var(--t-md); color: var(--text); letter-spacing: -0.01em; }
+.empty-sub { font-size: var(--t-sm); color: var(--faint); max-width: 46ch; }
+
 /* ---------- usage ---------- */
 
 .usage { padding: 12px var(--pad) 0; }
@@ -798,6 +840,7 @@ body.auth { display: grid; place-items: center; min-height: 100vh; padding: 24px
 }
 
 @media (max-width: 640px) {
+  .sk::after { animation: none; }
   .tbl .hide-sm { display: none; }
   .page-title { font-size: 22px; }
   .view.enter { animation: none; }
@@ -809,7 +852,7 @@ body.auth { display: grid; place-items: center; min-height: 100vh; padding: 24px
 }
 
 @media (min-width: 1680px) {
-  .main { max-width: 1680px; margin-inline: auto; }
+  .main { max-width: 1720px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
