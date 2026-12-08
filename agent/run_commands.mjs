@@ -36,6 +36,17 @@ const headers = {
   'content-type': 'application/json',
 };
 
+async function stateStamp() {
+  try {
+    const res = await fetch(base + '/api/state', { headers, signal: AbortSignal.timeout(15000) });
+    if (!res.ok) return null;
+    const json = await res.json();
+    return json && json.generated_at ? json.generated_at : null;
+  } catch {
+    return null;
+  }
+}
+
 async function call(method, path, body) {
   const res = await fetch(base + path, {
     method,
@@ -89,10 +100,15 @@ async function execute(cmd) {
     const res = await call('POST', '/api/refresh');
     if (res.status !== 200) return { state: 'failed', message: 'refresh was refused' };
     if (!refreshCmd) return { state: 'done', message: 'live panel re-read' };
+    const before = await stateStamp();
     const run = await runShell(refreshCmd);
-    return run.code === 0
-      ? { state: 'done', message: 're-read and pushed a fresh payload' }
-      : { state: 'failed', message: `refresh command exited ${run.code}` };
+    const after = await stateStamp();
+    if (run.code !== 0) return { state: 'failed', message: `refresh command exited ${run.code}` };
+    // the outcome says what actually happened: a new payload, or just a command that ran
+    if (before && after && before !== after) {
+      return { state: 'done', message: 're-read and pushed a fresh payload' };
+    }
+    return { state: 'done', message: 'ran, but the payload did not change' };
   }
 
   // everything else goes to the agent, never executed here

@@ -464,6 +464,17 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, { ok: true, received_at: state.received_at });
   }
 
+  // the agent can ask whether its last push landed, without reading the board
+  if (pathname === '/api/state' && req.method === 'GET') {
+    if (!AGENT_TOKEN || bearer(req) !== AGENT_TOKEN) {
+      return sendJson(res, 401, { error: 'agent token required' });
+    }
+    return sendJson(res, 200, {
+      generated_at: state.payload ? state.payload.generated_at || null : null,
+      received_at: state.received_at || null,
+    });
+  }
+
   // ---- agent channel: draining the queue uses the same agent token
   const runnerMatch = pathname.match(
     /^\/api\/(?:commands\/next|refresh|commands\/([A-Za-z0-9_-]+)\/result|streams\/([a-z0-9-]+)\/(pause|resume))$/,
