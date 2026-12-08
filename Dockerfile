@@ -5,6 +5,8 @@
 FROM node:20-alpine
 WORKDIR /app
 ENV NODE_ENV=production
+# state lives on a volume so a redeploy does not throw the last payload away
+ENV DATA_DIR=/data
 COPY package.json server.js ./
 COPY agent ./agent
 COPY bin ./bin

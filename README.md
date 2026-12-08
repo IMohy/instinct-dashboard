@@ -64,6 +64,8 @@ Docker, same thing with the state on a volume:
 
 ```bash
 docker build -t instinct-dashboard . && docker run -p 3000:3000 -v dash:/data instinct-dashboard
+
+The image ships the front end already built: run `npm run build` before `docker build`, because the image itself installs nothing and has no build stage. State lives on the mounted volume at /data (DATA_DIR), so a redeploy keeps the last payload.
 ```
 
 The password and tokens are printed on first boot, so read them with
