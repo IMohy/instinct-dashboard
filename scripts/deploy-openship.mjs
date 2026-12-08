@@ -56,6 +56,9 @@ execFileSync('tar', [
   '-czf', tarball,
   '--exclude=./.git', '--exclude=./data', '--exclude=./node_modules',
   '--exclude=./.push-token', '--exclude=./.env',
+  // OpenShip builds from its own runtime settings, and a Dockerfile in the
+  // context makes it refuse the build
+  '--exclude=./Dockerfile', '--exclude=./.dockerignore',
   '-C', root, '.',
 ]);
 const blob = readFileSync(tarball);
