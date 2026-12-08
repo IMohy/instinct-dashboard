@@ -358,10 +358,10 @@ export function t(key: string, vars?: Record<string, string | number>): string {
 }
 
 export function pluralUnit(unit: string, n: number): string {
-  const arUnits = DICT.ar.units as Dict | undefined;
-  const enUnits = DICT.en.units as Dict;
-  const from = (arUnits ?? enUnits)[unit] ?? enUnits[unit];
-  const table = from as readonly string[];
+  // the unit table has to come from the active language, not from Arabic always
+  const active = (DICT[lang].units ?? DICT.en.units) as Dict;
+  const fallback = DICT.en.units as Dict;
+  const table = ((active[unit] ?? fallback[unit]) ?? []) as readonly string[];
   if (lang === 'en') return n === 1 ? table[0] ?? '' : table[1] ?? '';
   if (n === 1) return table[0] ?? '';
   if (n === 2) return table[1] ?? '';
