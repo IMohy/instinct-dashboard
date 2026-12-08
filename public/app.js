@@ -1,10 +1,15 @@
 // i18n.js is a classic script that publishes window.DashI18n; this file is a module,
 // so its own top-level names never collide with it.
-const { t, setLang, getLang, detectLang, agoFromIso, agoFromSeconds, duration } = window.DashI18n;
+const { t, setLang, getLang, detectLang, agoFromIso, pluralUnit } = window.DashI18n;
 
 const el = (id) => document.getElementById(id);
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 if (reduceMotion) document.body.classList.add('no-motion');
+const smallScreen = window.matchMedia('(max-width: 640px)');
+
+const SECTIONS = ['overview', 'streams', 'todos', 'commands', 'activity'];
+const THEMES = ['retro', 'graphite', 'spruce'];
+const THEME_KEY = 'dash.theme';
 
 const view = {
   status: null,      // /api/status
@@ -12,16 +17,57 @@ const view = {
   paused: {},
   github: null,
   countdown: 30,
-  refresh: null,     // { since, until, phase } while a real refresh round trip is open
+  refresh: null,     // { since, until, phase, id } while a real refresh round trip is open
   notice: null,      // { text, until } short-lived line in the freshness pill
   lastStates: {},    // slug -> state, to spot changes
-  lastSignatures: {},
+  signatures: {},
+  section: 'overview',
 };
 
 function esc(value) {
   return String(value ?? '').replace(/[&<>"']/g, (c) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
   })[c]);
+}
+
+/* ---------- motion bookkeeping ----------
+   Only transform and opacity animate, and anything still in flight when the
+   section changes is cancelled so nothing keeps ticking off screen. */
+
+const timers = new Set();
+
+function later(fn, ms) {
+  const id = setTimeout(() => { timers.delete(id); fn(); }, ms);
+  timers.add(id);
+  return id;
+}
+
+function clearMotion() {
+  timers.forEach((id) => clearTimeout(id));
+  timers.clear();
+  document.querySelectorAll('.bump').forEach((n) => n.classList.remove('bump'));
+}
+
+/* ---------- themes ---------- */
+
+function applyTheme(name, { persist = true } = {}) {
+  const next = THEMES.includes(name) ? name : THEMES[0];
+  document.documentElement.dataset.theme = next;
+  if (persist) { try { localStorage.setItem(THEME_KEY, next); } catch { /* private mode */ } }
+  document.querySelectorAll('[data-theme-set]').forEach((btn) => {
+    btn.setAttribute('aria-pressed', btn.dataset.themeSet === next ? 'true' : 'false');
+  });
+  return next;
+}
+
+function initialTheme() {
+  const fromUrl = new URLSearchParams(location.search).get('theme');
+  if (fromUrl && THEMES.includes(fromUrl)) return fromUrl;
+  try {
+    const stored = localStorage.getItem(THEME_KEY);
+    if (stored && THEMES.includes(stored)) return stored;
+  } catch { /* ignore */ }
+  return THEMES[0];
 }
 
 /* ---------- data ---------- */
@@ -46,10 +92,9 @@ async function loadStatus() {
       // the producer answered: a genuinely new payload, not a re-render
       view.refresh = null;
       view.notice = { text: t('refreshDone'), until: Date.now() + 6000 };
-      view.lastSignatures = {};
+      view.signatures = {};
     }
-    if (previous !== current) renderStatus();
-    else renderFreshness();
+    if (previous !== current) { renderAll(); } else { renderFreshness(); }
   } catch (err) {
     if (String(err.message) !== 'signed out') {
       el('live-text').textContent = t('offline');
@@ -65,17 +110,109 @@ async function loadCommands() {
     view.paused = data.paused || view.paused;
     renderQueue();
     renderStreams();
+    renderNeeds();
+    renderNavCounts();
   } catch { /* keep the last view */ }
 }
 
 async function loadGithub() {
   try {
     view.github = await getJson('/api/github');
-    renderGithub();
   } catch {
     view.github = null;
-    renderGithub();
   }
+  renderGithub();
+  renderPrs();
+}
+
+/* ---------- small formatters ---------- */
+
+// A relative time split into a number and its unit, so the number can sit in an
+// aligned column and the unit is always visible next to it.
+function relParts(iso) {
+  if (!iso) return null;
+  const then = Date.parse(iso);
+  if (Number.isNaN(then)) return null;
+  return partsFromSeconds((Date.now() - then) / 1000);
+}
+
+function partsFromSeconds(seconds) {
+  const s = Math.max(0, Math.round(seconds));
+  let unit = 'second';
+  let n = s;
+  if (s >= 86400) { unit = 'day'; n = Math.round(s / 86400); }
+  else if (s >= 3600) { unit = 'hour'; n = Math.round(s / 3600); }
+  else if (s >= 60) { unit = 'minute'; n = Math.round(s / 60); }
+  return { n, unit, label: pluralUnit(unit, n) };
+}
+
+function relCell(iso) {
+  const p = relParts(iso);
+  if (!p) return '<span class="dash">—</span>';
+  return `<span class="n">${p.n}</span><span class="u">${esc(p.label)}</span>`;
+}
+
+function numCell(n, label) {
+  if (n === null || n === undefined) return '<span class="dash">—</span>';
+  return `<span class="n">${esc(n)}</span>${label ? `<span class="u">${esc(label)}</span>` : ''}`;
+}
+
+function doodleEmpty(text, kind = 'check') {
+  const paths = {
+    check: '<svg viewBox="0 0 40 26" width="34" height="22" aria-hidden="true"><path d="M3 15c4 1 6 4 8 7 3-9 8-15 15-19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M28 5c4-1 7-1 9 1" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" opacity=".55"/></svg>',
+    loop: '<svg viewBox="0 0 40 26" width="34" height="22" aria-hidden="true"><path d="M6 18c-3-6 2-13 9-13 6 0 9 4 9 8 0 5-5 8-9 6-3-2-2-6 1-7 5-2 11 1 14 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+  };
+  return `<div class="empty">${paths[kind] || paths.check}<span>${esc(text)}</span></div>`;
+}
+
+/* ---------- routing ---------- */
+
+function sectionFromHash() {
+  const name = (location.hash || '').replace('#', '');
+  return SECTIONS.includes(name) ? name : SECTIONS[0];
+}
+
+function showSection(name) {
+  const next = SECTIONS.includes(name) ? name : SECTIONS[0];
+  clearMotion();
+  view.section = next;
+  SECTIONS.forEach((s) => {
+    const node = el(`view-${s}`);
+    if (node) node.hidden = s !== next;
+  });
+  document.querySelectorAll('[data-section]').forEach((a) => {
+    const on = a.dataset.section === next;
+    a.classList.toggle('active', on);
+    if (on) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+  });
+  const node = el(`view-${next}`);
+  if (node && !reduceMotion && !smallScreen.matches) {
+    node.classList.remove('enter');
+    void node.offsetWidth;
+    node.classList.add('enter');
+  }
+  el('page-title').textContent = t(`nav.${next}`);
+  el('page-sub').textContent = sectionSub(next);
+  document.title = `${t(`nav.${next}`)} · ${t('brand')}`;
+}
+
+function sectionSub(name) {
+  const payload = view.status && view.status.payload;
+  const counts = (payload && payload.counts) || {};
+  const streams = (payload && payload.streams) || [];
+  const todos = (payload && payload.todos) || [];
+  if (name === 'overview') {
+    return t('subOverview', {
+      streams: counts.streams ?? streams.length,
+      working: counts.working ?? 0,
+      waiting: counts.waiting ?? 0,
+    });
+  }
+  if (name === 'streams') return t('subStreams', { n: streams.length });
+  if (name === 'todos') return t('subTodos', { n: todos.length });
+  if (name === 'commands') return t('subCommands', { n: view.commands.length });
+  return t('subActivity', { n: ((payload && payload.activity) || []).length });
 }
 
 /* ---------- freshness ---------- */
@@ -114,178 +251,380 @@ function renderFreshness() {
 
   const tone = age === null ? 'bad' : age < 900 ? 'live' : age < 3600 ? 'warn' : 'bad';
   ring.className = `live-ring ${tone}`;
-  text.textContent = `${t('lastUpdate')}: ${age === null ? '—' : agoFromSeconds(age)}`;
+  const parts = age === null ? null : partsFromSeconds(age);
+  text.textContent = `${t('lastUpdate')} · ${parts ? `${parts.n} ${parts.label}` : '—'}`;
 
   if (age !== null && age > 1200) {
     banner.hidden = false;
     banner.className = age > 3600 ? 'banner' : 'banner warn';
-    banner.textContent = t('staleWarn', { when: agoFromSeconds(age) });
+    banner.textContent = t('staleWarn', { when: agoFromIso(new Date(Date.now() - age * 1000).toISOString()) });
   } else {
     banner.hidden = true;
   }
 }
 
-/* ---------- signal ---------- */
-
-function smoothPath(points) {
-  if (points.length < 2) return '';
-  let d = `M ${points[0][0].toFixed(1)} ${points[0][1].toFixed(1)}`;
-  for (let i = 0; i < points.length - 1; i += 1) {
-    const p0 = points[i - 1] || points[i];
-    const p1 = points[i];
-    const p2 = points[i + 1];
-    const p3 = points[i + 2] || p2;
-    const c1x = p1[0] + (p2[0] - p0[0]) / 6;
-    const c1y = p1[1] + (p2[1] - p0[1]) / 6;
-    const c2x = p2[0] - (p3[0] - p1[0]) / 6;
-    const c2y = p2[1] - (p3[1] - p1[1]) / 6;
-    d += ` C ${c1x.toFixed(1)} ${c1y.toFixed(1)}, ${c2x.toFixed(1)} ${c2y.toFixed(1)}, ${p2[0].toFixed(1)} ${p2[1].toFixed(1)}`;
-  }
-  return d;
-}
-
-function renderSignal() {
-  const payload = view.status && view.status.payload;
-  const items = (payload && payload.timeline) || [];
-  const box = el('signal');
-  const axis = el('signal-axis');
-
-  if (!items.length) {
-    box.innerHTML = `<div class="empty">${esc(t('noData'))}</div>`;
-    axis.innerHTML = '';
-    return;
-  }
-
-  const rtl = getLang() === 'ar';
-  const series = rtl ? [...items].reverse() : items;
-  const W = 1000;
-  const H = 150;
-  const padX = 8;
-  const padY = 14;
-  const max = Math.max(1, ...series.map((i) => Number(i.count) || 0));
-  const step = series.length > 1 ? (W - padX * 2) / (series.length - 1) : 0;
-  const points = series.map((item, i) => [
-    padX + i * step,
-    H - padY - ((Number(item.count) || 0) / max) * (H - padY * 2),
-  ]);
-  const line = smoothPath(points);
-  const area = `${line} L ${(padX + (series.length - 1) * step).toFixed(1)} ${H} L ${padX} ${H} Z`;
-  const grid = [0.25, 0.5, 0.75].map((f) => {
-    const y = (padY + (H - padY * 2) * f).toFixed(1);
-    return `<line class="grid-line" x1="0" x2="${W}" y1="${y}" y2="${y}"/>`;
-  }).join('');
-  const last = points[points.length - 1];
-
-  box.innerHTML = `
-    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${esc(t('signal'))}">
-      <defs>
-        <linearGradient id="signalStroke" x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0%" stop-color="#8a6a3a"/>
-          <stop offset="55%" stop-color="#f2b45c"/>
-          <stop offset="100%" stop-color="#ffe0ad"/>
-        </linearGradient>
-        <linearGradient id="signalFill" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="rgba(242,180,92,0.42)"/>
-          <stop offset="100%" stop-color="rgba(242,180,92,0)"/>
-        </linearGradient>
-      </defs>
-      ${grid}
-      <path class="area" d="${area}"/>
-      <path class="line" d="${line}"/>
-      <circle class="dot" cx="${last[0].toFixed(1)}" cy="${last[1].toFixed(1)}" r="4"/>
-    </svg>`;
-  axis.style.direction = 'ltr';
-  axis.innerHTML = series.map((item) => `<span>${esc(item.label)}</span>`).join('');
-}
-
 /* ---------- kpis ---------- */
 
-function setKpi(id, value) {
+function setCount(id, value) {
+  const node = el(id);
+  if (node) node.textContent = value === '' || value === null || value === undefined ? '' : String(value);
+}
+
+function setKpi(id, value, ratio, sub) {
   const node = el(id);
   if (!node) return;
   const next = String(value ?? '–');
-  if (node.textContent !== next) {
-    node.textContent = next;
-    // a sweep of light on the number itself, never a value that changes while counting
-    const card = node.closest('.kpi');
-    if (card && !reduceMotion) {
-      card.classList.remove('touched');
-      void card.offsetWidth;
-      card.classList.add('touched');
-    }
+  const changed = node.textContent !== next && node.textContent !== '–';
+  node.textContent = next;
+  const meter = el(`meter-${id.replace('kpi-', '')}`);
+  if (meter) meter.style.setProperty('--v', String(Math.max(0, Math.min(1, ratio || 0))));
+  const subNode = el(`${id}-sub`);
+  if (subNode) subNode.textContent = sub || '';
+  if (changed && !reduceMotion && !smallScreen.matches) {
+    node.classList.remove('bump');
+    void node.offsetWidth;
+    node.classList.add('bump');
+    later(() => node.classList.remove('bump'), 700);
   }
 }
 
 function renderKpis() {
   const payload = view.status && view.status.payload;
   const counts = (payload && payload.counts) || {};
+  const streams = (payload && payload.streams) || [];
+  const todos = (payload && payload.todos) || [];
+  const timeline = (payload && payload.timeline) || [];
   const hours = (payload && payload.window_hours) || 8;
-  setKpi('kpi-working', counts.working ?? 0);
-  setKpi('kpi-waiting', counts.waiting ?? 0);
-  setKpi('kpi-todos', counts.open_todos ?? ((payload && payload.todos) || []).length);
-  setKpi('kpi-updates', counts.updates ?? 0);
-  const sub = el('kpi-updates-sub');
-  if (sub) sub.textContent = t('kpiUpdatesSub', { n: hours });
+
+  const total = counts.streams ?? streams.length;
+  const working = counts.working ?? streams.filter((s) => s.state === 'working').length;
+  const waiting = counts.waiting ?? streams.filter((s) => s.state === 'waiting').length;
+  const openTodos = counts.open_todos ?? todos.length;
+  const updates = counts.updates ?? 0;
+  const mine = todos.filter((x) => x.owner === 'user').length;
+  const lastHour = timeline.length ? Number(timeline[timeline.length - 1].count) || 0 : 0;
+  const peak = Math.max(1, ...timeline.map((i) => Number(i.count) || 0));
+
+  setKpi('kpi-working', working, total ? working / total : 0, t('kpiWorkingSub', { working, total }));
+  setKpi('kpi-waiting', waiting, total ? waiting / total : 0, t('kpiWaitingSub', { waiting, total }));
+  setKpi('kpi-todos', openTodos, openTodos ? mine / openTodos : 0, t('kpiTodosSub', { mine, total: openTodos }));
+  setKpi('kpi-updates', updates, lastHour / peak, t('kpiUpdatesSub', { n: hours, peak }));
+}
+
+/* ---------- signal ---------- */
+
+function renderSignal() {
+  const payload = view.status && view.status.payload;
+  const items = (payload && payload.timeline) || [];
+  const box = el('signal');
+  const axis = el('signal-axis');
+  const hint = el('signal-hint');
+
+  if (!items.length) {
+    box.innerHTML = doodleEmpty(t('noData'), 'loop');
+    axis.innerHTML = '';
+    if (hint) hint.textContent = '';
+    return;
+  }
+
+  const max = Math.max(1, ...items.map((i) => Number(i.count) || 0));
+  const peakIdx = items.findIndex((i) => Number(i.count) === max);
+  const total = items.reduce((a, i) => a + (Number(i.count) || 0), 0);
+
+  box.innerHTML = `<div class="bars">${items.map((i, k) => {
+    const v = Number(i.count) || 0;
+    const s = v ? Math.max(0.06, v / max).toFixed(3) : '0';
+    return `<div class="bar${k === peakIdx ? ' peak' : ''}${v ? '' : ' zero'}" style="--s:${s}"><b>${v}</b><span class="col"><i></i></span></div>`;
+  }).join('')}</div>`;
+
+  axis.innerHTML = items.map((i) => `<span>${esc(i.label)}</span>`).join('');
+  if (hint) hint.textContent = t('signalPeak', { total, peak: max, at: items[peakIdx].label });
+}
+
+/* ---------- usage ---------- */
+
+// Time left in the day, kept in hours and minutes so it never rounds to "24 hours".
+function dayLeft(ms) {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.round((total % 3600) / 60);
+  if (hours >= 1) return { n: `${hours}h ${minutes}m` };
+  return { n: `${minutes}m` };
+}
+
+function renderUsage() {
+  const box = el('usage');
+  const hint = el('usage-hint');
+  if (!box) return;
+  const payload = view.status && view.status.payload;
+  const usage = payload && payload.usage;
+
+  if (!usage || typeof usage.percent_used !== 'number') {
+    box.innerHTML = doodleEmpty(t('noUsage'), 'loop');
+    if (hint) hint.textContent = '';
+    return;
+  }
+
+  const used = Math.max(0, Math.min(100, Math.round(Number(usage.percent_used))));
+  const left = Math.max(0, 100 - used);
+  const asOf = usage.updated_at || payload.generated_at;
+  const ageSeconds = asOf ? (Date.now() - Date.parse(asOf)) / 1000 : null;
+  const stale = ageSeconds === null || ageSeconds > 1200;
+  const end = usage.day_end ? Date.parse(usage.day_end) : null;
+  const leftParts = Number.isFinite(end) ? dayLeft(end - Date.now()) : null;
+
+  if (hint) hint.textContent = asOf ? t('asOf', { when: agoFromIso(asOf) }) : '';
+
+  const streams = (usage.streams || []).slice()
+    .sort((a, b) => (Number(b.percent_used) || 0) - (Number(a.percent_used) || 0));
+
+  const rows = streams.map((row) => {
+    const pct = Math.max(0, Math.min(100, Number(row.percent_used) || 0));
+    const units = row.units_total
+      ? `${row.units_used ?? '—'}/${row.units_total}`
+      : (row.units_used ?? null);
+    return `<tr>
+      <td class="clip"><span dir="auto" title="${esc(row.name)}">${esc(row.name || '—')}</span></td>
+      <td class="num">${numCell(pct, '%')}</td>
+      <td class="share"><span class="share-bar"><i style="--v:${(pct / 100).toFixed(3)}"></i></span></td>
+      <td class="num">${units === null ? '<span class="dash">—</span>' : `<span class="n">${esc(units)}</span>`}</td>
+    </tr>`;
+  }).join('');
+
+  box.innerHTML = `
+    <div class="usage-top">
+      <div class="usage-num"><span class="num-value">${used}</span><span class="num-unit">%</span></div>
+      <div class="usage-legend">
+        <span><b>${used}%</b> ${esc(t('usageUsed'))}</span>
+        <span><b>${left}%</b> ${esc(t('usageLeft'))}</span>
+        ${leftParts ? `<span>${esc(t('usageDayLeft'))} <b>${esc(leftParts.n)}</b></span>` : ''}
+      </div>
+    </div>
+    <div class="usage-bar${stale ? ' stale' : ''}"><i style="--v:${(used / 100).toFixed(3)}"></i></div>
+    ${stale ? `<p class="usage-stale">${esc(t('usageStale', { when: asOf ? agoFromIso(asOf) : '—' }))}</p>` : ''}
+    ${streams.length ? `<div class="table-wrap"><table class="tbl usage-tbl">
+      <thead><tr>
+        <th style="width:46%">${esc(t('col.stream'))}</th>
+        <th class="num" style="width:16%">${esc(t('col.used'))}</th>
+        <th class="share" style="width:22%"></th>
+        <th class="num" style="width:16%">${esc(t('col.units'))}</th>
+      </tr></thead>
+      <tbody>${rows}</tbody>
+    </table></div>` : doodleEmpty(t('noUsageStreams'), 'loop')}
+  `;
 }
 
 /* ---------- streams ---------- */
 
-function stateLabel(stream) {
-  if (stream.state === 'quiet' && stream.last_active) {
-    const age = (Date.now() - Date.parse(stream.last_active)) / 1000;
-    if (Number.isFinite(age)) return t('quietFor', { value: duration(age) });
-  }
-  return t(`states.${stream.state}`) || stream.state;
+const GROUPS = ['working', 'waiting', 'quiet', 'stopped'];
+
+function streamRow(s) {
+  const paused = Boolean(view.paused[s.slug]);
+  const links = (s.links || []).slice(0, 2)
+    .map((l) => `<a class="chip" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.label)}</a>`)
+    .join('');
+  const summary = s.summary || s.note || '';
+  const changed = view.lastStates[s.slug] && view.lastStates[s.slug] !== s.state;
+  const flash = changed && !reduceMotion && !smallScreen.matches ? ' flash' : '';
+  return `<tr class="${paused ? 'paused' : ''}${flash}" data-slug="${esc(s.slug)}">
+    <td class="strong"><span dir="auto">${esc(s.name)}</span>${paused ? ` <span class="pill paused">${esc(t('pausedByYou'))}</span>` : ''}</td>
+    <td class="clip"><span dir="auto" title="${esc(summary)}">${esc(summary || '—')}</span></td>
+    <td class="num">${relCell(s.last_active)}</td>
+    <td class="num">${numCell(s.updates_window ?? 0)}</td>
+    <td class="c-links">${links || '<span class="dash">—</span>'}</td>
+    <td class="c-act"><button class="mini${paused ? '' : ' warn'}" type="button" data-control="${paused ? 'resume' : 'pause'}" data-slug="${esc(s.slug)}">${esc(paused ? t('resume') : t('pause'))}</button></td>
+  </tr>`;
+}
+
+function streamsTableHtml(streams, hours) {
+  const head = `<thead><tr>
+      <th style="width:20%">${esc(t('col.stream'))}</th>
+      <th style="width:36%">${esc(t('col.lastWord'))}</th>
+      <th class="num" style="width:11%">${esc(t('col.lastActive'))}</th>
+      <th class="num" style="width:9%">${esc(t('col.updates'))}<span class="unit">${esc(t('unitHours', { n: hours }))}</span></th>
+      <th class="c-links" style="width:16%">${esc(t('col.links'))}</th>
+      <th class="c-act" style="width:8%">${esc(t('col.action'))}</th>
+    </tr></thead>`;
+
+  const bodies = GROUPS.map((state) => {
+    const group = streams
+      .filter((s) => s.state === state)
+      .sort((a, b) => Date.parse(b.last_active || 0) - Date.parse(a.last_active || 0));
+    if (!group.length) return '';
+    const sum = group.reduce((a, s) => a + (Number(s.updates_window) || 0), 0);
+    return `<tbody>
+      <tr class="grp"><td colspan="6"><div class="grp-inner">
+        <span class="dot" data-state="${state}"></span>
+        <span>${esc(t(`states.${state}`))}</span>
+        <span class="grp-count">${group.length}</span>
+        <span class="grp-note">${esc(t('grpUpdates', { n: sum }))}</span>
+      </div></td></tr>
+      ${group.map(streamRow).join('')}
+    </tbody>`;
+  }).join('');
+
+  return `<table class="tbl streams">${head}${bodies}</table>`;
 }
 
 function renderStreams() {
   const payload = view.status && view.status.payload;
   const streams = (payload && payload.streams) || [];
-  const box = el('streams');
-  if (!streams.length) {
-    box.innerHTML = `<div class="panel"><div class="empty">${esc(t('noStreams'))}</div></div>`;
-    return;
-  }
+  const boxes = [el('streams-table')].filter(Boolean);
+  if (!boxes.length) return;
 
   const signature = JSON.stringify([
-    streams.map((s) => [s.slug, s.state, s.summary, s.last_active, s.updates_window]),
+    streams.map((s) => [s.slug, s.state, s.name, s.summary, s.last_active, s.updates_window, (s.links || []).map((l) => l.label)]),
     view.paused,
     getLang(),
   ]);
-  if (view.lastSignatures.streams === signature) return;
-  view.lastSignatures.streams = signature;
+  if (view.signatures.streams === signature) return;
+  view.signatures.streams = signature;
 
-  box.innerHTML = streams.map((s, i) => {
-    const paused = Boolean(view.paused[s.slug]);
-    const changed = view.lastStates[s.slug] && view.lastStates[s.slug] !== s.state;
-    const links = (s.links || []).map((l) =>
-      `<a class="chip link" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.label)}</a>`).join('');
-    const summary = s.summary || s.note || '';
-    return `
-      <article class="stream ${changed ? 'changed' : ''} ${paused ? 'paused' : ''}"
-               data-state="${esc(s.state)}" data-slug="${esc(s.slug)}"
-               style="animation-delay:${reduceMotion ? 0 : i * 55}ms">
-        <div class="stream-head">
-          <div class="stream-name" dir="auto">${esc(s.name)}</div>
-          <span class="pill ${paused ? 'paused' : esc(s.state || 'quiet')}">${esc(paused ? t('pausedByYou') : stateLabel(s))}</span>
-        </div>
-        ${summary ? `<p class="stream-summary" dir="auto">${esc(summary)}</p>` : ''}
-        <div class="stream-meta">
-          ${s.last_active ? `<span class="chip">${esc(t('lastActive'))} ${esc(agoFromIso(s.last_active))}</span>` : ''}
-          ${s.updates_window ? `<span class="chip">${esc(t('updatesChip', { n: s.updates_window }))}</span>` : ''}
-          ${links}
-          <button class="ctrl" type="button" data-control="${paused ? 'resume' : 'pause'}" data-slug="${esc(s.slug)}">
-            ${esc(paused ? t('resume') : t('pause'))}
-          </button>
-        </div>
-      </article>`;
-  }).join('');
+  if (!streams.length) {
+    boxes.forEach((box) => { box.innerHTML = doodleEmpty(t('noStreams'), 'loop'); });
+    return;
+  }
+
+  const hours = (payload && payload.window_hours) || 8;
+  const html = streamsTableHtml(streams, hours);
+  boxes.forEach((box) => {
+    box.innerHTML = html;
+    box.querySelectorAll('[data-control]').forEach((btn) => {
+      btn.addEventListener('click', () => queueCommand(`${btn.dataset.control} ${btn.dataset.slug}`));
+    });
+  });
 
   streams.forEach((s) => { view.lastStates[s.slug] = s.state; });
+}
 
-  box.querySelectorAll('[data-control]').forEach((btn) => {
-    btn.addEventListener('click', () => queueCommand(`${btn.dataset.control} ${btn.dataset.slug}`));
+function renderStateSummary() {
+  const box = el('state-summary');
+  if (!box) return;
+  const payload = view.status && view.status.payload;
+  const streams = (payload && payload.streams) || [];
+  if (!streams.length) {
+    box.innerHTML = doodleEmpty(t('noStreams'), 'loop');
+    return;
+  }
+  const total = streams.length;
+  const rows = GROUPS.map((state) => {
+    const group = streams.filter((s) => s.state === state);
+    const updates = group.reduce((a, s) => a + (Number(s.updates_window) || 0), 0);
+    const share = group.length / total;
+    return `<tr>
+      <td><span class="dot" data-state="${state}"></span><span dir="auto">${esc(t(`states.${state}`))}</span></td>
+      <td class="num">${numCell(group.length)}</td>
+      <td class="num">${numCell(updates)}</td>
+      <td class="share"><span class="share-bar"><i style="--v:${share.toFixed(3)}"></i></span></td>
+    </tr>`;
+  }).join('');
+  box.innerHTML = `<table class="tbl states"><thead><tr>
+      <th>${esc(t('col.state'))}</th>
+      <th class="num">${esc(t('col.streams'))}</th>
+      <th class="num">${esc(t('col.updates'))}</th>
+      <th class="share"></th>
+    </tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+/* ---------- needs you (overview) ---------- */
+
+function renderNeeds() {
+  const payload = view.status && view.status.payload;
+  const streams = (payload && payload.streams) || [];
+  const todos = (payload && payload.todos) || [];
+  const box = el('needs');
+  if (!box) return;
+
+  const items = [];
+  streams.filter((s) => s.state === 'waiting' && !view.paused[s.slug]).forEach((s) => {
+    items.push({ kind: 'stream', title: s.name, href: '#streams', at: s.last_active, state: 'waiting' });
   });
+  todos.filter((x) => x.owner === 'user').forEach((x) => {
+    items.push({ kind: 'todo', title: x.title, href: '#todos', minutes: x.age_minutes || 0, state: 'waiting' });
+  });
+  view.commands
+    .filter((c) => ['needs_confirmation', 'received', 'running'].includes(c.state))
+    .slice(0, 3)
+    .forEach((c) => {
+      items.push({
+        kind: 'command',
+        title: c.text,
+        href: '#commands',
+        at: c.created_at,
+        state: c.state === 'needs_confirmation' ? 'waiting' : 'received',
+      });
+    });
+
+  if (!items.length) {
+    box.innerHTML = doodleEmpty(t('emptyNeeds'));
+    return;
+  }
+
+  box.innerHTML = items.slice(0, 6).map((item) => {
+    const parts = item.minutes !== undefined ? partsFromSeconds(item.minutes * 60) : relParts(item.at);
+    const meta = parts ? `<b>${parts.n}</b> ${esc(parts.label)}` : '';
+    return `<a class="need" href="${item.href}">
+      <span class="dot" data-state="${item.state}"></span>
+      <span class="need-title" dir="auto">${esc(item.title)}</span>
+      <span class="need-meta">${esc(t(`kind.${item.kind}`))} · ${meta}</span>
+    </a>`;
+  }).join('');
+}
+
+function renderOverviewActivity() {
+  const payload = view.status && view.status.payload;
+  const items = (payload && payload.activity) || [];
+  const box = el('ov-activity');
+  if (!box) return;
+  if (!items.length) {
+    box.innerHTML = doodleEmpty(t('noActivity'), 'loop');
+    return;
+  }
+  box.innerHTML = items.slice(0, 8).map((a) => {
+    const parts = relParts(a.ts);
+    const meta = parts ? `<b>${parts.n}</b> ${esc(parts.label)}` : '';
+    const who = a.who === 'you' ? t('you') : (a.who || '');
+    return `<div class="need">
+      <span class="dot" data-state="${a.kind === 'user' ? 'received' : 'working'}"></span>
+      <span class="need-title" dir="auto">${esc(a.text)}</span>
+      <span class="need-meta">${esc(who)} · ${meta}</span>
+    </div>`;
+  }).join('');
+}
+
+/* ---------- todos ---------- */
+
+function renderTodos() {
+  const payload = view.status && view.status.payload;
+  const todos = (payload && payload.todos) || [];
+  const box = el('todos-table');
+  const hint = el('todos-hint');
+  if (hint) hint.textContent = todos.length ? t('grpCount', { n: todos.length }) : '';
+  if (!box) return;
+  if (!todos.length) {
+    box.innerHTML = doodleEmpty(t('noTodos'));
+    return;
+  }
+  const rows = todos
+    .slice()
+    .sort((a, b) => (b.age_minutes || 0) - (a.age_minutes || 0))
+    .map((todo) => {
+      const parts = partsFromSeconds((todo.age_minutes || 0) * 60);
+      const owner = todo.owner === 'user' ? t('you') : (todo.owner || '—');
+      return `<tr>
+        <td class="num">${numCell(parts.n, parts.label)}</td>
+        <td class="clip"><span dir="auto" title="${esc(todo.title)}">${esc(todo.title)}</span></td>
+        <td><span class="pill${todo.owner === 'user' ? ' needs_confirmation' : ''}">${esc(owner)}</span></td>
+      </tr>`;
+    }).join('');
+  box.innerHTML = `<table class="tbl todos">
+    <thead><tr>
+      <th class="num" style="width:12%">${esc(t('col.age'))}</th>
+      <th style="width:74%">${esc(t('col.task'))}</th>
+      <th style="width:14%">${esc(t('col.owner'))}</th>
+    </tr></thead>
+    <tbody>${rows}</tbody>
+  </table>`;
 }
 
 /* ---------- commands ---------- */
@@ -302,8 +641,9 @@ async function queueCommand(text) {
     });
     if (input && input.value.trim() === text) input.value = '';
     view.commands = [data.command, ...view.commands.filter((c) => c.id !== data.command.id)];
-    view.lastSignatures.queue = '';
+    view.signatures.queue = '';
     renderQueue(true);
+    renderNavCounts();
     loadCommands();
     return data.command;
   } catch (err) {
@@ -329,150 +669,256 @@ async function commandAction(id, action) {
   try {
     const data = await getJson(`/api/commands/${encodeURIComponent(id)}/${action}`, { method: 'POST' });
     view.commands = view.commands.map((c) => (c.id === data.command.id ? data.command : c));
-    view.lastSignatures.queue = '';
-    renderQueue();
+    view.signatures.queue = '';
+    renderQueue(true);
   } catch { /* the poll will catch up */ }
 }
 
 function renderQueue(force) {
-  const box = el('queue');
+  const box = el('queue-table');
   if (!box) return;
-  const items = view.commands.slice(0, 8);
-  const signature = JSON.stringify(items.map((c) => [c.id, c.state, c.outcome && c.outcome.message])) + getLang();
-  if (!force && view.lastSignatures.queue === signature) return;
-  view.lastSignatures.queue = signature;
+  const items = view.commands.slice(0, 20);
+  const signature = JSON.stringify(items.map((c) => [c.id, c.state, c.text, c.outcome && c.outcome.message])) + getLang();
+  if (!force && view.signatures.queue === signature) return;
+  view.signatures.queue = signature;
 
   if (!items.length) {
-    box.innerHTML = `<div class="empty">${esc(t('queueEmpty'))}</div>`;
+    box.innerHTML = doodleEmpty(t('queueEmpty'), 'loop');
     return;
   }
 
-  box.innerHTML = items.map((c, i) => {
+  const rows = items.map((c) => {
     const needs = c.state === 'needs_confirmation';
-    const outcome = c.outcome && c.outcome.message ? c.outcome.message : '';
-    return `
-      <div class="q-item" style="animation-delay:${reduceMotion ? 0 : Math.min(i, 4) * 45}ms">
-        <div class="q-head">
-          <span class="q-text" dir="auto">${esc(c.text)}</span>
-          <span class="q-state ${esc(c.state)}">${esc(t(`cmd.${c.state}`) || c.state)}</span>
-        </div>
-        ${needs ? `<div class="q-foot"><span class="q-outcome">${esc(t('needsConfirm'))}</span></div>` : ''}
-        <div class="q-foot">
-          <span class="q-outcome" dir="auto">${esc(outcome || `${t('you')} · ${agoFromIso(c.created_at)}`)}</span>
-          ${needs ? `<span class="q-actions">
-              <button class="q-confirm" type="button" data-cmd="${esc(c.id)}" data-act="confirm">${esc(t('confirm'))}</button>
-              <button class="q-cancel" type="button" data-cmd="${esc(c.id)}" data-act="cancel">${esc(t('cancel'))}</button>
-            </span>` : ''}
-        </div>
-      </div>`;
+    const outcome = (c.outcome && c.outcome.message) || '';
+    return `<tr>
+      <td class="clip"><span dir="auto" title="${esc(c.text)}">${esc(c.text)}</span></td>
+      <td><span class="pill ${esc(c.state)}"><span class="dot" data-state="${esc(c.state)}"></span>${esc(t(`cmd.${c.state}`) || c.state)}</span></td>
+      <td class="num">${relCell(c.created_at)}</td>
+      <td class="clip"><span dir="auto" title="${esc(outcome)}">${esc(outcome || (needs ? t('needsConfirm') : '—'))}</span></td>
+      <td class="c-act">${needs
+        ? `<button class="mini" type="button" data-cmd="${esc(c.id)}" data-act="confirm">${esc(t('confirm'))}</button>
+           <button class="mini warn" type="button" data-cmd="${esc(c.id)}" data-act="cancel">${esc(t('cancel'))}</button>`
+        : ''}</td>
+    </tr>`;
   }).join('');
+
+  box.innerHTML = `<table class="tbl queue">
+    <thead><tr>
+      <th style="width:34%">${esc(t('col.command'))}</th>
+      <th style="width:16%">${esc(t('col.state'))}</th>
+      <th class="num" style="width:12%">${esc(t('col.queued'))}</th>
+      <th style="width:28%">${esc(t('col.outcome'))}</th>
+      <th class="c-act" style="width:10%">${esc(t('col.action'))}</th>
+    </tr></thead>
+    <tbody>${rows}</tbody>
+  </table>`;
 
   box.querySelectorAll('[data-cmd]').forEach((btn) => {
     btn.addEventListener('click', () => commandAction(btn.dataset.cmd, btn.dataset.act));
   });
 }
 
-/* ---------- todos, activity, github ---------- */
+/* ---------- activity ---------- */
 
-function renderTodos() {
-  const payload = view.status && view.status.payload;
-  const todos = (payload && payload.todos) || [];
-  const box = el('todos');
-  el('todos-hint').textContent = todos.length ? String(todos.length) : '';
-  box.innerHTML = todos.length
-    ? todos.map((todo) => `
-        <div class="todo">
-          <span class="t-title" dir="auto">${esc(todo.title)}</span>
-          <span class="t-age mono">${esc(duration((todo.age_minutes || 0) * 60))}</span>
-        </div>`).join('')
-    : `<div class="empty">${esc(t('noTodos'))}</div>`;
+function dayLabel(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const today = new Date();
+  const same = (a, b) => a.toDateString() === b.toDateString();
+  const yesterday = new Date(Date.now() - 86400000);
+  if (same(d, today)) return t('today');
+  if (same(d, yesterday)) return t('yesterday');
+  return d.toLocaleDateString(getLang() === 'ar' ? 'ar-EG' : 'en-GB', { day: 'numeric', month: 'short' });
 }
 
-function renderActivity() {
+function renderActivityTable() {
   const payload = view.status && view.status.payload;
   const items = (payload && payload.activity) || [];
-  const box = el('activity');
-  box.innerHTML = items.length
-    ? items.map((a) => `
-        <li class="${a.kind === 'user' ? 'user' : 'agent'}">
-          <div class="f-top">
-            <span class="f-who">${esc(a.who === 'you' ? t('you') : a.who)}</span>
-            <span class="f-time mono">${esc(agoFromIso(a.ts))}</span>
-          </div>
-          <div class="f-text" dir="auto">${esc(a.text)}</div>
-        </li>`).join('')
-    : `<li class="empty">${esc(t('noActivity'))}</li>`;
+  const box = el('activity-table');
+  const hint = el('activity-hint');
+  if (hint) hint.textContent = items.length ? t('grpCount', { n: items.length }) : '';
+  if (!box) return;
+  if (!items.length) {
+    box.innerHTML = doodleEmpty(t('noActivity'), 'loop');
+    return;
+  }
+
+  const groups = [];
+  items.forEach((a) => {
+    const key = dayLabel(a.ts);
+    const last = groups[groups.length - 1];
+    if (last && last.key === key) last.items.push(a);
+    else groups.push({ key, items: [a] });
+  });
+
+  const bodies = groups.map((g) => `<tbody>
+    <tr class="grp"><td colspan="3"><div class="grp-inner"><span>${esc(g.key)}</span><span class="grp-count">${g.items.length}</span></div></td></tr>
+    ${g.items.map((a) => {
+      const who = a.who === 'you' ? t('you') : (a.who || '');
+      return `<tr>
+        <td class="num">${relCell(a.ts)}</td>
+        <td class="clip"><span>${esc(who)}</span></td>
+        <td class="clip"><span dir="auto" title="${esc(a.text)}">${esc(a.text)}</span></td>
+      </tr>`;
+    }).join('')}
+  </tbody>`).join('');
+
+  box.innerHTML = `<table class="tbl activity">
+    <thead><tr>
+      <th class="num" style="width:11%">${esc(t('col.time'))}</th>
+      <th style="width:17%">${esc(t('col.who'))}</th>
+      <th style="width:72%">${esc(t('col.what'))}</th>
+    </tr></thead>
+    ${bodies}
+  </table>`;
 }
 
 function renderGithub() {
-  const box = el('github');
+  const box = el('github-table');
   const hint = el('github-hint');
   const data = view.github;
   if (hint) hint.textContent = data && data.demo ? t('githubDemo') : t('githubHint');
+  if (!box) return;
   if (!data || !data.repos || !data.repos.length) {
-    box.innerHTML = `<div class="empty">${esc(t('noGithub'))}</div>`;
+    box.innerHTML = doodleEmpty(t('noGithub'), 'loop');
     return;
   }
-  box.innerHTML = data.repos.map((r) => {
+
+  const rows = [];
+  data.repos.forEach((r) => {
     if (r.error) {
-      return `<div class="gh-repo"><div class="gh-head"><span class="gh-name">${esc(r.repo)}</span></div>
-        <div class="gh-error">${esc(r.error)}</div></div>`;
+      rows.push(`<tr><td class="strong" colspan="3"><span>${esc(r.repo)}</span> <span class="dash">${esc(r.error)}</span></td></tr>`);
+      return;
     }
-    const commits = (r.commits || []).map((c) => `
-      <div class="gh-commit">
-        <span class="sha">${esc(c.sha)}</span>
-        <span class="msg" dir="auto">${esc(c.message)}</span>
-        <span class="when">${esc(agoFromIso(c.date))}</span>
-      </div>`).join('');
-    return `<div class="gh-repo">
-      <div class="gh-head">
-        <span class="gh-name">${esc(r.repo)}</span>
-        <span class="gh-prs">${r.open_prs === null || r.open_prs === undefined ? '' : esc(t('openPrs', { n: r.open_prs }))}</span>
-      </div>
-      ${commits || `<div class="gh-error">${esc(t('noActivity'))}</div>`}
-    </div>`;
-  }).join('');
+    const commits = r.commits || [];
+    rows.push(`<tr class="grp"><td colspan="3"><div class="grp-inner"><span>${esc(r.repo)}</span><span class="grp-count">${commits.length}</span></div></td></tr>`);
+    commits.forEach((c) => {
+      rows.push(`<tr>
+        <td class="num">${relCell(c.date)}</td>
+        <td class="mono"><span class="chip">${esc(c.sha)}</span></td>
+        <td class="clip"><span dir="auto" title="${esc(c.message)}">${esc(c.message)}</span></td>
+      </tr>`);
+    });
+  });
+
+  box.innerHTML = `<table class="tbl github">
+    <thead><tr>
+      <th class="num" style="width:14%">${esc(t('col.when'))}</th>
+      <th style="width:12%">${esc(t('col.sha'))}</th>
+      <th style="width:74%">${esc(t('col.commit'))}</th>
+    </tr></thead>
+    <tbody>${rows.join('')}</tbody>
+  </table>`;
+}
+
+function renderPrs() {
+  const box = el('prs-table');
+  const hint = el('prs-hint');
+  if (!box) return;
+  const data = view.github;
+  const repos = data && data.repos ? data.repos.filter((r) => r.prs) : [];
+  if (!repos.length) {
+    box.innerHTML = doodleEmpty(t('noGithub'), 'loop');
+    if (hint) hint.textContent = '';
+    return;
+  }
+
+  const openTotal = repos.reduce((a, r) => a + (Number(r.prs.open) || 0), 0);
+  const mergedTotal = repos.reduce((a, r) => a + (Number(r.prs.merged) || 0), 0);
+  if (hint) hint.textContent = t('prCounts', { open: openTotal, merged: mergedTotal });
+
+  const rows = [];
+  repos.forEach((r) => {
+    const items = r.prs.items || [];
+    rows.push(`<tr class="grp"><td colspan="3"><div class="grp-inner">
+      <span>${esc(r.repo)}</span>
+      <span class="grp-count">${esc(t('prCounts', { open: r.prs.open ?? '—', merged: r.prs.merged ?? '—' }))}</span>
+    </div></td></tr>`);
+    if (!items.length) {
+      rows.push(`<tr><td colspan="3"><span class="dash">${esc(t('noOpenPrs'))}</span></td></tr>`);
+      return;
+    }
+    items.forEach((pr) => {
+      rows.push(`<tr>
+        <td class="clip"><span dir="auto" title="${esc(pr.title)}"><span class="chip">#${esc(pr.number)}</span> ${esc(pr.title)}</span></td>
+        <td><span class="pill${pr.draft ? ' paused' : ' open'}">${esc(pr.draft ? t('prDraft') : t('prOpen'))}</span></td>
+        <td class="num">${relCell(pr.updated_at)}</td>
+      </tr>`);
+    });
+  });
+
+  box.innerHTML = `<table class="tbl prs">
+    <thead><tr>
+      <th style="width:62%">${esc(t('col.pr'))}</th>
+      <th style="width:18%">${esc(t('col.state'))}</th>
+      <th class="num" style="width:20%">${esc(t('col.updated'))}</th>
+    </tr></thead>
+    <tbody>${rows.join('')}</tbody>
+  </table>`;
 }
 
 /* ---------- render ---------- */
 
-function renderHero() {
+function renderNavCounts() {
   const payload = view.status && view.status.payload;
-  if (!payload) { el('hero-line').textContent = ''; return; }
-  const counts = payload.counts || {};
-  el('hero-line').textContent = t('hero', {
-    streams: counts.streams ?? (payload.streams || []).length,
-    working: counts.working ?? 0,
-    waiting: counts.waiting ?? 0,
-  });
-}
-
-function renderStatus() {
-  renderFreshness();
-  renderHero();
-  renderSignal();
-  renderKpis();
-  renderStreams();
-  renderTodos();
-  renderActivity();
+  const counts = (payload && payload.counts) || {};
+  const streams = (payload && payload.streams) || [];
+  const todos = (payload && payload.todos) || [];
+  const pending = view.commands.filter((c) => ['received', 'running', 'needs_confirmation'].includes(c.state)).length;
+  setCount('count-overview', counts.waiting ?? '');
+  setCount('count-streams', streams.length || '');
+  setCount('count-todos', todos.length || '');
+  setCount('count-commands', pending || view.commands.length || '');
+  setCount('count-activity', ((payload && payload.activity) || []).length || '');
+  const cmdItem = document.querySelector('[data-section="commands"]');
+  if (cmdItem) cmdItem.classList.toggle('attention', view.commands.some((c) => c.state === 'needs_confirmation'));
+  const sub = el('page-sub');
+  if (sub) sub.textContent = sectionSub(view.section);
 }
 
 function renderAll() {
-  document.title = t('title');
-  renderStatus();
+  renderFreshness();
+  renderKpis();
+  renderSignal();
+  renderUsage();
+  renderStreams();
+  renderStateSummary();
+  renderNeeds();
+  renderOverviewActivity();
+  renderTodos();
   renderQueue(true);
+  renderActivityTable();
   renderGithub();
+  renderPrs();
+  renderNavCounts();
 }
 
 /* ---------- wiring ---------- */
 
+document.querySelectorAll('[data-theme-set]').forEach((btn) => {
+  btn.addEventListener('click', () => applyTheme(btn.dataset.themeSet));
+});
+
 document.querySelectorAll('[data-lang-switch]').forEach((btn) => {
   btn.addEventListener('click', () => {
     setLang(getLang() === 'ar' ? 'en' : 'ar');
-    view.lastSignatures = {};
+    view.signatures = {};
     renderAll();
+    showSection(view.section);
   });
 });
+
+document.querySelectorAll('[data-section]').forEach((a) => {
+  a.addEventListener('click', (ev) => {
+    ev.preventDefault();
+    const name = a.dataset.section;
+    if (location.hash !== `#${name}`) history.pushState(null, '', `#${name}`);
+    showSection(name);
+  });
+});
+
+window.addEventListener('popstate', () => showSection(sectionFromHash()));
+window.addEventListener('hashchange', () => showSection(sectionFromHash()));
 
 const refreshBtn = el('refresh-btn');
 if (refreshBtn) refreshBtn.addEventListener('click', startRefresh);
@@ -484,6 +930,7 @@ if (form) {
     const input = el('command-input');
     const text = input.value.trim();
     if (!text) return;
+    input.removeAttribute('aria-invalid');
     queueCommand(text);
   });
 }
@@ -506,7 +953,8 @@ function tick() {
     view.countdown = Math.min(view.countdown, 2);
   }
   view.countdown -= 1;
-  el('countdown').textContent = String(Math.max(0, view.countdown));
+  const cd = el('countdown');
+  if (cd) cd.textContent = String(Math.max(0, view.countdown));
   if (view.countdown <= 0) {
     view.countdown = 30;
     loadStatus();
@@ -514,7 +962,9 @@ function tick() {
   }
 }
 
+applyTheme(initialTheme(), { persist: false });
 setLang(detectLang());
+showSection(sectionFromHash());
 renderAll();
 loadStatus();
 loadCommands();

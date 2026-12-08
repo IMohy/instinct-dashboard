@@ -1,14 +1,26 @@
 <!doctype html>
-<html lang="ar" dir="rtl">
+<html lang="ar" dir="rtl" data-theme="graphite">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Work dashboard</title>
 <meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#07080a">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23070809'/%3E%3Cpath d='M7 20c4 0 4-9 9-9s5 12 9 12' stroke='%23f2b45c' stroke-width='2.4' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;600;700;900&family=JetBrains+Mono:wght@300;400;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=Inter:wght@400;500;600&family=Amiri:wght@400;700&family=Cairo:wght@300;400;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script>
+  // Applied before first paint so a remembered theme never flashes the wrong one.
+  (function () {
+    try {
+      var q = new URLSearchParams(location.search).get('theme');
+      var t = q || localStorage.getItem('dash.theme') || 'graphite';
+      document.documentElement.dataset.theme = t;
+    } catch (e) {}
+  })();
+</script>
+<link rel="stylesheet" href="/themes.css">
 <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
@@ -16,121 +28,239 @@
   <span class="glow glow-a"></span>
   <span class="glow glow-b"></span>
   <span class="grain"></span>
-  <span class="vignette"></span>
 </div>
 
-<header class="bar">
-  <div class="brand">
-    <span class="brand-glyph" aria-hidden="true"><svg viewBox="0 0 32 20" width="26" height="16"><path d="M1 14c5 0 5-11 10-11s6 14 11 14 4-6 9-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>
-    <span class="brand-name" data-i18n="brand">Work dashboard</span>
-  </div>
-  <div class="bar-right">
-    <button class="lang-btn mono" type="button" data-lang-switch aria-label="Switch language">EN</button>
-    <div class="live" id="live">
-      <span class="live-ring" id="live-ring"></span>
-      <span class="mono" id="live-text">…</span>
+<div class="shell">
+  <aside class="side">
+    <div class="side-brand">
+      <span class="brand-glyph" aria-hidden="true"><svg viewBox="0 0 32 20" width="24" height="15"><path d="M1 14c5 0 5-11 10-11s6 14 11 14 4-6 9-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>
+      <span class="brand-name" data-i18n="brand">Work dashboard</span>
     </div>
-  </div>
-</header>
 
-<main>
-  <section class="hero">
-    <h1 id="title" data-i18n="title">What is happening right now</h1>
-    <p class="hero-line" id="hero-line"></p>
-  </section>
+    <nav class="nav" aria-label="Sections">
+      <a class="nav-item" href="#overview" data-section="overview">
+        <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 16 16"><rect x="1.5" y="1.5" width="5.5" height="5.5" rx="1"/><rect x="9" y="1.5" width="5.5" height="5.5" rx="1"/><rect x="1.5" y="9" width="5.5" height="5.5" rx="1"/><rect x="9" y="9" width="5.5" height="5.5" rx="1"/></svg></span>
+        <span class="nav-label" data-i18n="nav.overview">Overview</span>
+        <span class="nav-count" id="count-overview"></span>
+      </a>
+      <a class="nav-item" href="#streams" data-section="streams">
+        <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M1.5 4h13M1.5 8h13M1.5 12h8"/></svg></span>
+        <span class="nav-label" data-i18n="nav.streams">Work streams</span>
+        <span class="nav-count" id="count-streams"></span>
+      </a>
+      <a class="nav-item" href="#todos" data-section="todos">
+        <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M2 4.5l1.8 1.8L7 3M2 11.5l1.8 1.8L7 10M9.5 5h4.5M9.5 12h4.5"/></svg></span>
+        <span class="nav-label" data-i18n="nav.todos">Todos</span>
+        <span class="nav-count" id="count-todos"></span>
+      </a>
+      <a class="nav-item" href="#commands" data-section="commands">
+        <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M2 4l3.5 4L2 12M8 12h6"/></svg></span>
+        <span class="nav-label" data-i18n="nav.commands">Commands</span>
+        <span class="nav-count" id="count-commands"></span>
+      </a>
+      <a class="nav-item" href="#activity" data-section="activity">
+        <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M1.5 8h3l2-5 3 10 2-5h3"/></svg></span>
+        <span class="nav-label" data-i18n="nav.activity">Activity</span>
+        <span class="nav-count" id="count-activity"></span>
+      </a>
+    </nav>
 
-  <div class="banner" id="banner" hidden></div>
-
-  <section class="panel signal-panel">
-    <div class="panel-top">
-      <h2 data-i18n="signal">Work signal</h2>
-      <span class="hint" id="signal-hint" data-i18n="signalHint"></span>
-    </div>
-    <div class="signal" id="signal"></div>
-    <div class="signal-axis mono" id="signal-axis"></div>
-  </section>
-
-  <section class="panel kpi-panel" id="kpi-panel">
-    <div class="kpi">
-      <span class="kpi-label" data-i18n="kpiWorking">Working</span>
-      <span class="kpi-value working" id="kpi-working">–</span>
-      <span class="kpi-sub" data-i18n="kpiWorkingSub"></span>
-    </div>
-    <div class="kpi">
-      <span class="kpi-label" data-i18n="kpiWaiting">Waiting on you</span>
-      <span class="kpi-value waiting" id="kpi-waiting">–</span>
-      <span class="kpi-sub" data-i18n="kpiWaitingSub"></span>
-    </div>
-    <div class="kpi">
-      <span class="kpi-label" data-i18n="kpiTodos">Open todos</span>
-      <span class="kpi-value" id="kpi-todos">–</span>
-      <span class="kpi-sub" data-i18n="kpiTodosSub"></span>
-    </div>
-    <div class="kpi">
-      <span class="kpi-label" data-i18n="kpiUpdates">Updates</span>
-      <span class="kpi-value" id="kpi-updates">–</span>
-      <span class="kpi-sub" id="kpi-updates-sub"></span>
-    </div>
-  </section>
-
-  <div class="grid">
-    <section class="col col-main">
-      <div class="panel-top">
-        <h2 data-i18n="streams">Work streams</h2>
-        <span class="hint" data-i18n="streamsHint"></span>
-      </div>
-      <div class="streams" id="streams"></div>
-
-      <div class="panel-top">
-        <h2 data-i18n="todos">Open todos</h2>
-        <span class="hint mono" id="todos-hint"></span>
-      </div>
-      <div class="panel todos-panel">
-        <div class="todos" id="todos"></div>
-      </div>
-    </section>
-
-    <aside class="col col-side">
-      <div class="panel command-panel">
-        <div class="panel-top">
-          <h2 data-i18n="commandTitle">Commands</h2>
-          <button class="refresh-btn" type="button" id="refresh-btn">
-            <span class="refresh-icon" aria-hidden="true">⟳</span>
-            <span data-i18n="refreshNow">Refresh data</span>
+    <div class="side-foot">
+      <div class="side-block">
+        <span class="side-label" data-i18n="themeLabel">Theme</span>
+        <div class="themes" role="group" aria-label="Theme">
+          <button class="theme-btn" type="button" data-theme-set="retro" aria-pressed="true">
+            <span class="sw sw-retro" aria-hidden="true"></span>
+            <span class="sw-name" data-i18n="theme.retro">Paper</span>
+          </button>
+          <button class="theme-btn" type="button" data-theme-set="graphite" aria-pressed="false">
+            <span class="sw sw-graphite" aria-hidden="true"></span>
+            <span class="sw-name" data-i18n="theme.graphite">Graphite</span>
+          </button>
+          <button class="theme-btn" type="button" data-theme-set="spruce" aria-pressed="false">
+            <span class="sw sw-spruce" aria-hidden="true"></span>
+            <span class="sw-name" data-i18n="theme.spruce">Spruce</span>
           </button>
         </div>
-        <form class="command-form" id="command-form" autocomplete="off">
-          <input id="command-input" name="command" type="text" maxlength="400" data-i18n-placeholder="commandPlaceholder" aria-label="command">
-          <button type="submit" id="command-send" data-i18n="commandSend">Send</button>
-        </form>
-        <div class="queue" id="queue"></div>
       </div>
+      <div class="side-row">
+        <button class="btn ghost mono" type="button" data-lang-switch aria-label="Switch language">EN</button>
+        <a class="btn ghost mono" href="/api/logout" data-i18n="logout">Sign out</a>
+      </div>
+      <div class="side-note mono"><span data-i18n="refreshIn">refresh in</span> <span id="countdown">30</span>s</div>
+    </div>
+  </aside>
 
-      <div class="panel-top">
-        <h2 data-i18n="activity">Recent activity</h2>
+  <div class="main">
+    <header class="top">
+      <div class="top-head">
+        <h1 class="page-title"><span id="page-title"></span><span class="title-doodle" aria-hidden="true"><svg viewBox="0 0 120 6" preserveAspectRatio="none"><path d="M2 4c14-3 26 2 40-1s22 3 34 0 22 1 42-2"/></svg></span></h1>
+        <p class="page-sub" id="page-sub"></p>
       </div>
-      <div class="panel">
-        <ol class="feed" id="activity"></ol>
+      <div class="top-tools">
+        <div class="live" id="live">
+          <span class="live-ring" id="live-ring"></span>
+          <span class="live-text mono" id="live-text">…</span>
+        </div>
+        <button class="btn accent" type="button" id="refresh-btn">
+          <span class="refresh-icon" aria-hidden="true">⟳</span>
+          <span data-i18n="refreshNow">Refresh data</span>
+        </button>
       </div>
+    </header>
 
-      <div class="panel-top">
-        <h2 data-i18n="github">GitHub</h2>
-        <span class="hint" id="github-hint" data-i18n="githubHint"></span>
-      </div>
-      <div class="panel">
-        <div class="github" id="github"></div>
-      </div>
-    </aside>
+    <div class="banner" id="banner" hidden></div>
+
+    <div class="views">
+      <!-- overview -->
+      <section class="view" id="view-overview" data-view="overview">
+        <div class="kpis" id="kpis">
+          <article class="kpi" data-kpi="working">
+            <div class="kpi-head">
+              <span class="kpi-label" data-i18n="kpiWorking">Working</span>
+              <span class="kpi-dot" aria-hidden="true"></span>
+            </div>
+            <div class="kpi-value num" id="kpi-working">–</div>
+            <div class="kpi-meter"><i id="meter-working"></i></div>
+            <div class="kpi-sub" id="kpi-working-sub"></div>
+          </article>
+          <article class="kpi" data-kpi="waiting">
+            <div class="kpi-head">
+              <span class="kpi-label" data-i18n="kpiWaiting">Waiting on you</span>
+              <span class="kpi-dot" aria-hidden="true"></span>
+            </div>
+            <div class="kpi-value num" id="kpi-waiting">–</div>
+            <div class="kpi-meter"><i id="meter-waiting"></i></div>
+            <div class="kpi-sub" id="kpi-waiting-sub"></div>
+          </article>
+          <article class="kpi" data-kpi="todos">
+            <div class="kpi-head">
+              <span class="kpi-label" data-i18n="kpiTodos">Open todos</span>
+              <span class="kpi-dot" aria-hidden="true"></span>
+            </div>
+            <div class="kpi-value num" id="kpi-todos">–</div>
+            <div class="kpi-meter"><i id="meter-todos"></i></div>
+            <div class="kpi-sub" id="kpi-todos-sub"></div>
+          </article>
+          <article class="kpi" data-kpi="updates">
+            <div class="kpi-head">
+              <span class="kpi-label" data-i18n="kpiUpdates">Updates</span>
+              <span class="kpi-dot" aria-hidden="true"></span>
+            </div>
+            <div class="kpi-value num" id="kpi-updates">–</div>
+            <div class="kpi-meter"><i id="meter-updates"></i></div>
+            <div class="kpi-sub" id="kpi-updates-sub"></div>
+          </article>
+        </div>
+
+        <div class="split split-wide">
+          <div class="card">
+            <div class="card-head">
+              <h2><span class="idx">[01]</span><span data-i18n="signal">Work signal</span></h2>
+              <span class="card-hint" id="signal-hint"></span>
+            </div>
+            <div class="signal" id="signal"></div>
+            <div class="signal-axis" id="signal-axis"></div>
+          </div>
+          <div class="card">
+            <div class="card-head">
+              <h2><span class="idx">[02]</span><span data-i18n="usage">Usage</span></h2>
+              <span class="card-hint" id="usage-hint"></span>
+            </div>
+            <div class="usage" id="usage"></div>
+          </div>
+        </div>
+
+        <div class="split">
+          <div class="card">
+            <div class="card-head">
+              <h2><span class="idx">[03]</span><span data-i18n="needsYou">Needs you</span></h2>
+              <a class="card-more" href="#streams" data-i18n="openStreams">All streams</a>
+            </div>
+            <div class="needs" id="needs"></div>
+          </div>
+          <div class="card">
+            <div class="card-head">
+              <h2><span class="idx">[04]</span><span data-i18n="activity">Activity</span></h2>
+              <a class="card-more" href="#activity" data-i18n="openActivity">All activity</a>
+            </div>
+            <div class="needs" id="ov-activity"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- streams -->
+      <section class="view" id="view-streams" data-view="streams" hidden>
+        <div class="split split-wide">
+          <div class="card">
+            <div class="card-head">
+              <h2><span class="idx">[01]</span><span data-i18n="nav.streams">Work streams</span></h2>
+              <span class="card-hint" data-i18n="streamsHint">state and the last word on each</span>
+            </div>
+            <div class="table-wrap" id="streams-table"></div>
+          </div>
+          <div class="card">
+            <div class="card-head">
+              <h2><span class="idx">[02]</span><span data-i18n="byState">By state</span></h2>
+            </div>
+            <div class="table-wrap" id="state-summary"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- todos -->
+      <section class="view" id="view-todos" data-view="todos" hidden>
+        <div class="card">
+          <div class="card-head">
+            <h2><span class="idx">[01]</span><span data-i18n="nav.todos">Todos</span></h2>
+            <span class="card-hint" id="todos-hint"></span>
+          </div>
+          <div class="table-wrap" id="todos-table"></div>
+        </div>
+      </section>
+
+      <!-- commands -->
+      <section class="view" id="view-commands" data-view="commands" hidden>
+        <div class="card">
+          <div class="card-head">
+            <h2><span class="idx">[01]</span><span data-i18n="commandTitle">Commands</span></h2>
+            <span class="card-hint" data-i18n="commandHint">type one, it runs once, and the outcome shows below</span>
+          </div>
+          <form class="command-form" id="command-form" autocomplete="off">
+            <input id="command-input" name="command" type="text" maxlength="400" data-i18n-placeholder="commandPlaceholder" aria-label="command">
+            <button type="submit" id="command-send" class="btn accent" data-i18n="commandSend">Send</button>
+          </form>
+          <div class="table-wrap" id="queue-table"></div>
+        </div>
+      </section>
+
+      <!-- activity -->
+      <section class="view" id="view-activity" data-view="activity" hidden>
+        <div class="card">
+          <div class="card-head">
+            <h2><span class="idx">[01]</span><span data-i18n="activity">Activity</span></h2>
+            <span class="card-hint" id="activity-hint"></span>
+          </div>
+          <div class="table-wrap" id="activity-table"></div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h2><span class="idx">[02]</span><span data-i18n="commits">Commits</span></h2>
+            <span class="card-hint" id="github-hint"></span>
+          </div>
+          <div class="table-wrap" id="github-table"></div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h2><span class="idx">[03]</span><span data-i18n="prs">Pull requests</span></h2>
+            <span class="card-hint" id="prs-hint"></span>
+          </div>
+          <div class="table-wrap" id="prs-table"></div>
+        </div>
+      </section>
+    </div>
   </div>
-</main>
-
-<footer>
-  <span class="mono"><span data-i18n="refreshIn">refresh in</span> <span id="countdown">30</span>s</span>
-  <span class="sep">·</span>
-  <span data-i18n="provenance"></span>
-  <span class="sep">·</span>
-  <a href="/api/logout" class="mono" data-i18n="logout">Sign out</a>
-</footer>
+</div>
 
 <script src="/i18n.js"></script>
 <script type="module" src="/app.js"></script>

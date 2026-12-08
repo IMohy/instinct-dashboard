@@ -12,8 +12,11 @@ It is a status board, not a log viewer. One screen shows the streams of work in 
 
 - **Freshness, permanently.** The header carries the age of the last payload. Past 20 minutes it turns amber, past an hour red, and a banner states that what is below is the last known state rather than the current one. If the push stops, the page says so instead of showing a cheerful stale screen.
 - **Work signal.** An hourly curve of how much moved in the window, so a burst or a gap is visible at a glance.
-- **Counters.** Working now, waiting on you, open todos, updates in the window.
-- **Work streams.** One card per stream: state (working / waiting on a decision / quiet / stopped) as a pill that never needs a hover, the last line the agent reported about it, when it last moved, update count, up to two links, and a pause control.
+- **A sidebar, not one long page.** Five sections, each with its own space: overview, work streams, todos, commands, activity. The current one lives in the URL (`#streams`), so a link opens straight to it.
+- **Counters.** Working now, waiting on you, open todos, updates in the window, each with the ratio it is drawn from.
+- **Work streams as a table, grouped by state.** The same fields in the same place on every row: stream, the last line the agent reported, when it last moved, updates in the window, up to two links, pause control. Numbers sit in their own aligned columns so a column can be scanned.
+- **Usage.** Percent of today's budget used and left, hours left in the day, and a per-stream breakdown. It carries its own timestamp, so a stale figure is labelled stale instead of shown as current.
+- **Pull requests.** Open and merged counts plus the open list, read live from the GitHub API, never baked into the pushed payload.
 - **Commands.** A box to type an instruction, and a queue that shows each one move through received, running, done or failed, with the outcome in the page. See [Commands](#commands).
 - **Open todos and recent activity.** Titles and ages; a merged feed of the agent's updates and your own messages, newest first.
 - **GitHub, live.** Recent commits and open PR counts, read from the GitHub API on each load (60s cache), so repo activity stays current even if the push layer goes quiet.
@@ -33,20 +36,29 @@ The server keeps the last payload and the command queue on disk, so a restart do
 
 ## Quick start
 
+One command starts it, one sentence connects an agent to it.
+
 ```bash
 npx --yes github:IMohy/instinct-dashboard
 ```
 
-First boot generates a login password, a push token and a runner token, stores
-them in `~/.instinct-dashboard/state.json` (mode 600), prints the password once,
-and prints the exact command that pushes status with the token already in it. Open
-the URL it prints, sign in with that password, then run the push command it printed.
+First boot generates the login password, **one** agent token and the session
+secret, stores them in `~/.instinct-dashboard/state.json` (mode 600), prints the
+password once, and prints what to paste to an agent. Open the URL it prints and
+sign in.
 
-Need the push command again later:
+Then tell your agent, in your own words:
 
-```bash
-npx --yes github:IMohy/instinct-dashboard connect
-```
+> Connect to my work dashboard. Clone https://github.com/IMohy/instinct-dashboard
+> and read SETUP.md. Get the URL and the single agent token with
+> `npx --yes github:IMohy/instinct-dashboard connect --json`, then push status
+> every ten minutes and drain the command queue on the same tick. Do not ask me
+> for a token.
+
+`connect --json` prints `{url, agent_token}`, so the agent needs nothing from you.
+The token covers both directions: pushing state in and taking commands out. The
+login password is yours alone and the agent never needs it. [`SETUP.md`](SETUP.md)
+is the whole agent-side flow, written to be acted on in one step.
 
 Docker, same thing with the state on a volume:
 
@@ -106,7 +118,7 @@ Two properties matter more than the rest:
 `agent/run_commands.mjs` drains the queue:
 
 ```bash
-DASH_URL=https://your-host.example DASH_RUNNER_TOKEN=... node agent/run_commands.mjs
+DASH_URL=https://your-host.example DASH_AGENT_TOKEN=... node agent/run_commands.mjs
 ```
 
 One pass by default, so cron, a systemd timer or whatever already ticks in your setup can own it. `LOOP=1` keeps it running.
@@ -142,10 +154,10 @@ If `ROUTE_CMD` is unset, the command is marked failed and printed to the runner 
 
 Every route and every API needs a session, except:
 
-- `POST /api/status`, which authenticates with the push bearer token
-- the runner endpoints above, which authenticate with the runner token
+- `POST /api/status`, which authenticates with the agent token
+- the queue endpoints above, which authenticate with the same agent token
 - `/healthz`, which returns `{"ok":true}`
-- `/login` plus the two assets it needs (`/i18n.js`, `/styles.css`)
+- `/login` plus the three assets it needs (`/i18n.js`, `/styles.css`, `/themes.css`)
 
 A command is never an unauthenticated write: the intake, confirm and cancel endpoints all sit behind the session, and the claim/result endpoints sit behind a separate token that the browser never sees.
 
@@ -168,7 +180,7 @@ The page never renders raw report bodies. If you build your own producer, treat 
 
 ```bash
 curl -X POST https://your-host.example/api/status \
-  -H "authorization: Bearer $DASH_PUSH_TOKEN" \
+  -H "authorization: Bearer $DASH_AGENT_TOKEN" \
   -H "content-type: application/json" \
   --data @status.json
 ```
@@ -234,8 +246,7 @@ DASH_URL=https://your-host.example DASH_TOKEN=... node agent/push_status.mjs /tm
 | var | meaning |
 | --- | --- |
 | `PORT` | listen port, default 3000 |
-| `DASH_PUSH_TOKEN` | bearer token required by `POST /api/status`; empty disables pushes |
-| `DASH_RUNNER_TOKEN` | bearer token for the runner endpoints; empty disables the queue runner |
+| `DASH_AGENT_TOKEN` | the agent's single bearer token: `POST /api/status` and every queue endpoint; empty disables both (`DASH_PUSH_TOKEN` / `DASH_RUNNER_TOKEN` are still read for older deployments) |
 | `DASH_PASS_HASH` | `scrypt:N:r:p:salt_b64:hash_b64` for the login password; empty disables login |
 | `DASH_SESSION_SECRET` | HMAC key for session cookies |
 | `DASH_REPOS` | comma-separated `owner/repo` for the live GitHub panel |
@@ -251,20 +262,49 @@ const h=c.scryptSync(process.argv[1],s,64,{N:16384,r:8,p:1});
 console.log(['scrypt',16384,8,1,s.toString('base64'),h.toString('base64')].join(':'))" 'your password'
 
 node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"   # session secret
-node -e "console.log(require('crypto').randomBytes(24).toString('base64url'))"   # push or runner token
+node -e "console.log(require('crypto').randomBytes(24).toString('base64url'))"   # agent token
 ```
+
+## Layout and themes
+
+The shell is a fixed sidebar plus five sections. Inside, every surface is a card
+with the same anatomy: a numbered mono label, a serif heading, then a dense block
+of aligned fields. Tabular numbers, one unit per column, the same field in the
+same place on every row.
+
+A theme is a **palette and nothing else**: surfaces, ink, accent, borders and the
+tint of the paper grain. Layout, typography, spacing and motion are shared and
+identical in every theme. Three ship:
+
+| theme | character |
+| --- | --- |
+| `retro` (default) | warm cream paper, near-black ink, terracotta accent, sand and olive secondaries |
+| `graphite` | near-black surfaces, amber accent, cool corner glow |
+| `spruce` | dark green-black surfaces, mint accent, bone text |
+
+The switcher sits in the sidebar, the choice is remembered per browser, and
+`?theme=graphite` pins one in a link. Every token lives in
+[`public/themes.css`](public/themes.css): the shared type, shape and motion block
+at the top, then one small block per palette. To add a theme, copy a palette
+block, change the colours, add the name to `THEMES` in `public/app.js` and a
+label to `public/i18n.js`.
+
+Motion is transform and opacity only, with expo easing, and it stops under
+`prefers-reduced-motion`. On small screens the decorative motion is dropped
+rather than shrunk, and in-flight animation is cancelled when you switch section.
 
 ## Layout
 
 ```
 server.js                 zero-dependency Node server: gate, static assets, push API, command queue, GitHub panel
-public/index.html         the board
+public/index.html         the shell: sidebar, five sections, cards
 public/login.html         the gate
 public/app.js             fetch, render, poll, animate
 public/i18n.js            Arabic and English dictionaries, plural rules, direction
-public/styles.css         cinematic dark, reduced-motion aware
+public/styles.css         layout and components; theme tokens only
+public/themes.css         every colour, type, shape and motion token, one block per palette
 bin/cli.js                zero-config entry: generates secrets, prints the connect command
-SETUP.md                  what an agent needs: one push command plus the payload schema
+SETUP.md                  one paragraph to paste to an agent, then the flow it follows
 scripts/deploy-openship.mjs  one-command deploy to an OpenShip instance
 Dockerfile                node:22-alpine, state on a volume
 agent/collect_status.py   builds a payload from Instinct's record

@@ -1,0 +1,142 @@
+/* ---------------------------------------------------------------------------
+   Themes
+   ---------------------------------------------------------------------------
+   A theme here is a palette and nothing else: surfaces, ink, accent, borders
+   and the tint of the paper grain. Layout, typography, spacing, shape and
+   motion are shared by every theme and defined once in the block below, so a
+   new theme is a small file: copy a palette block, change the colours, add the
+   name to THEMES in public/app.js and a label to public/i18n.js.
+
+   Shared (identical in every theme)
+     type    --font-head --font-ui --font-num --t-micro --t-xs --t-sm --t-base
+             --t-md --t-card --t-title --t-num --track
+     shape   --radius --radius-sm --pad --row --pill-radius
+     motion  --dur --ease
+
+   Per palette
+     --bg --bg-image --surface --surface-2 --surface-3 --line --line-strong
+     --shadow --text --dim --faint --accent --accent-strong --accent-soft
+     --accent-ink --working --waiting --quiet --stopped --danger --sand --olive
+     --glow --grain --grain-blend
+
+   --accent-strong is the accent as text on the theme's own surface, picked to
+   pass AA at small sizes. --accent is for fills, dots and rules.
+--------------------------------------------------------------------------- */
+
+:root {
+  --font-head: 'Fraunces', 'Amiri', Georgia, serif;
+  --font-ui: 'Inter', 'Cairo', system-ui, -apple-system, sans-serif;
+  --font-num: 'JetBrains Mono', 'Cairo', ui-monospace, monospace;
+  --t-micro: 10px;
+  --t-xs: 11px;
+  --t-sm: 12px;
+  --t-base: 13.5px;
+  --t-md: 15px;
+  --t-card: 16px;
+  --t-title: 26px;
+  --t-num: 34px;
+  --track: 0.1em;
+  --radius: 10px;
+  --radius-sm: 6px;
+  --pad: 14px;
+  --row: 40px;
+  --pill-radius: 999px;
+  --dur: 420ms;
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* 01 · Paper. The default: warm cream, near-black ink, terracotta accent, sand
+   and olive secondaries, warm grain multiplied into the surface. */
+:root,
+[data-theme='retro'] {
+  color-scheme: light;
+  --bg: #f0eee6;
+  --bg-image: radial-gradient(1200px 620px at 88% -10%, rgba(217, 119, 87, 0.07), transparent 62%),
+    radial-gradient(900px 520px at 0% 100%, rgba(120, 122, 90, 0.07), transparent 58%);
+  --surface: #faf9f5;
+  --surface-2: #f4f2ea;
+  --surface-3: #edeae0;
+  --line: rgba(20, 20, 19, 0.14);
+  --line-strong: rgba(20, 20, 19, 0.3);
+  --shadow: 0 1px 0 rgba(20, 20, 19, 0.03);
+  --text: #141413;
+  --dim: #55534c;
+  --faint: #6e6b62;
+  --accent: #d97757;
+  --accent-strong: #a9502f;
+  --accent-soft: rgba(217, 119, 87, 0.13);
+  --accent-ink: #ffffff;
+  --working: #4f6b45;
+  --waiting: #b4623f;
+  --quiet: #8a877e;
+  --stopped: #a03a30;
+  --danger: #a03a30;
+  --sand: #c8b79a;
+  --olive: #6b6f4e;
+  --glow: 0.5;
+  --grain: 0.38;
+  --grain-blend: multiply;
+}
+
+/* 02 · Graphite. Deep black, amber accent, cool glow in the corners, grain
+   screened over the surface. */
+[data-theme='graphite'] {
+  color-scheme: dark;
+  --bg: #07080a;
+  --bg-image: radial-gradient(900px 480px at 78% -12%, rgba(242, 180, 92, 0.1), transparent 60%),
+    radial-gradient(700px 420px at 4% 8%, rgba(90, 140, 255, 0.07), transparent 62%);
+  --surface: #0b0d10;
+  --surface-2: #0e1116;
+  --surface-3: #131820;
+  --line: rgba(255, 255, 255, 0.08);
+  --line-strong: rgba(255, 255, 255, 0.16);
+  --shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
+  --text: #e9ebee;
+  --dim: #98a0aa;
+  --faint: #7b828c;
+  --accent: #f2b45c;
+  --accent-strong: #f7c67e;
+  --accent-soft: rgba(242, 180, 92, 0.14);
+  --accent-ink: #150d03;
+  --working: #49d3a4;
+  --waiting: #f2b45c;
+  --quiet: #7b8492;
+  --stopped: #e2675f;
+  --danger: #e2675f;
+  --sand: #c8a97a;
+  --olive: #8fa07a;
+  --glow: 1;
+  --grain: 0.1;
+  --grain-blend: screen;
+}
+
+/* 03 · Spruce. Dark green-black surfaces, mint accent, bone text. */
+[data-theme='spruce'] {
+  color-scheme: dark;
+  --bg: #0a0f0d;
+  --bg-image: radial-gradient(900px 500px at 84% -10%, rgba(93, 191, 145, 0.1), transparent 62%),
+    radial-gradient(700px 420px at 2% 96%, rgba(200, 183, 154, 0.06), transparent 60%);
+  --surface: #0e1512;
+  --surface-2: #121a16;
+  --surface-3: #18221d;
+  --line: rgba(224, 232, 226, 0.1);
+  --line-strong: rgba(224, 232, 226, 0.2);
+  --shadow: inset 0 1px 0 rgba(224, 232, 226, 0.04);
+  --text: #e4e9e4;
+  --dim: #9aa8a0;
+  --faint: #7c8b83;
+  --accent: #5dbf91;
+  --accent-strong: #7fd3a8;
+  --accent-soft: rgba(93, 191, 145, 0.14);
+  --accent-ink: #05130d;
+  --working: #5dbf91;
+  --waiting: #d9b06a;
+  --quiet: #7f8d85;
+  --stopped: #e0796f;
+  --danger: #e0796f;
+  --sand: #c8b79a;
+  --olive: #9aa87a;
+  --glow: 0.8;
+  --grain: 0.12;
+  --grain-blend: screen;
+}

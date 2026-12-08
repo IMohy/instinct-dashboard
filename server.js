@@ -10,17 +10,20 @@ const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const DATA_FILE = path.join(DATA_DIR, 'status.json');
 const PORT = Number(process.env.PORT || 3000);
 
-const PUSH_TOKEN = String(process.env.DASH_PUSH_TOKEN || '').trim();
 const PASS_HASH = String(process.env.DASH_PASS_HASH || '').trim();
 const SESSION_SECRET = String(process.env.DASH_SESSION_SECRET || '').trim();
+// One token for the agent: it pushes state in and takes commands out. The human
+// login password is separate and never needs to reach the agent. The old
+// DASH_PUSH_TOKEN / DASH_RUNNER_TOKEN names are still accepted so an existing
+// deployment keeps working.
+const AGENT_TOKEN = String(
+  process.env.DASH_AGENT_TOKEN || process.env.DASH_PUSH_TOKEN || process.env.DASH_RUNNER_TOKEN || '',
+).trim();
 const REPOS = String(process.env.DASH_REPOS || '')
   .split(',')
   .map((s) => s.trim())
   .filter(Boolean);
 const GH_TOKEN = String(process.env.GITHUB_TOKEN || '').trim();
-// Token the queue runner uses. Separate from the push token: pushing state in and
-// taking commands out are different capabilities.
-const RUNNER_TOKEN = String(process.env.DASH_RUNNER_TOKEN || '').trim();
 // DEMO=1 serves the bundled example payload with no login, so anyone can see the
 // interface before wiring a collector. Never leave it on for a real deployment.
 const DEMO = /^(1|true|yes)$/i.test(String(process.env.DEMO || '').trim());
@@ -70,6 +73,12 @@ async function loadDemo() {
   parsed.generated_at = new Date(now).toISOString();
   for (const stream of parsed.streams || []) stream.last_active = shiftIso(stream.last_active, delta);
   for (const item of parsed.activity || []) item.ts = shiftIso(item.ts, delta);
+  if (parsed.usage) {
+    parsed.usage.updated_at = shiftIso(parsed.usage.updated_at, delta);
+    const end = new Date(now);
+    end.setHours(23, 59, 59, 999);
+    parsed.usage.day_end = end.toISOString();
+  }
   state = { payload: parsed, received_at: new Date(now).toISOString() };
   console.log('[dashboard] DEMO mode: serving demo/status.example.json (no login, no live push)');
 }
@@ -80,6 +89,7 @@ async function demoGithub() {
     data.fetched_at = new Date().toISOString();
     for (const repo of data.repos || []) {
       for (const commit of repo.commits || []) commit.date = shiftIso(commit.date, demoDelta);
+      for (const pr of (repo.prs && repo.prs.items) || []) pr.updated_at = shiftIso(pr.updated_at, demoDelta);
     }
     return data;
   } catch {
@@ -306,7 +316,7 @@ async function githubData() {
   if (ghCache.data && Date.now() - ghCache.at < 60_000) return ghCache.data;
   const out = { fetched_at: new Date().toISOString(), repos: [] };
   for (const repo of REPOS) {
-    const item = { repo, commits: [], open_prs: null, error: null };
+    const item = { repo, commits: [], open_prs: null, prs: null, error: null };
     try {
       const commits = await fetchJson(`https://api.github.com/repos/${repo}/commits?per_page=5`);
       item.commits = (Array.isArray(commits) ? commits : []).map((c) => ({
@@ -314,12 +324,31 @@ async function githubData() {
         message: String(c.commit?.message || '').split('\n')[0].slice(0, 120),
         date: c.commit?.author?.date || null,
       }));
+      // Pull requests are read live, never carried in the pushed payload, so the
+      // counts are current even when the producer has gone quiet.
+      const prs = { open: null, merged: null, items: [] };
       try {
-        const prs = await fetchJson(`https://api.github.com/repos/${repo}/pulls?state=open&per_page=50`);
-        item.open_prs = Array.isArray(prs) ? prs.length : null;
-      } catch {
-        item.open_prs = null;
-      }
+        const open = await fetchJson(`https://api.github.com/repos/${repo}/pulls?state=open&per_page=50`);
+        if (Array.isArray(open)) {
+          prs.open = open.length;
+          prs.items = open.slice(0, 6).map((pr) => ({
+            number: pr.number,
+            title: String(pr.title || '').slice(0, 120),
+            draft: Boolean(pr.draft),
+            author: pr.user?.login || '',
+            updated_at: pr.updated_at || null,
+            state: 'open',
+          }));
+        }
+      } catch { prs.open = null; }
+      try {
+        const search = await fetchJson(
+          `https://api.github.com/search/issues?q=repo:${repo}+is:pr+is:merged&per_page=1`,
+        );
+        prs.merged = typeof search.total_count === 'number' ? search.total_count : null;
+      } catch { prs.merged = null; }
+      item.prs = prs;
+      item.open_prs = prs.open;
     } catch (err) {
       item.error = err.message || 'unavailable';
     }
@@ -365,7 +394,9 @@ const server = http.createServer(async (req, res) => {
   if (pathname === '/healthz') return sendJson(res, 200, { ok: true });
 
   // assets the login page needs, and nothing that carries work data
-  if (pathname === '/i18n.js' || pathname === '/styles.css') return serveStatic(req, res, pathname);
+  if (pathname === '/i18n.js' || pathname === '/styles.css' || pathname === '/themes.css') {
+    return serveStatic(req, res, pathname);
+  }
 
   if (pathname === '/api/login') {
     if (req.method !== 'POST') {
@@ -414,10 +445,10 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // the agent's push channel authenticates with its own bearer token
+  // the agent's push channel authenticates with the agent token
   if (pathname === '/api/status' && req.method === 'POST') {
-    if (!PUSH_TOKEN) return sendJson(res, 503, { error: 'push disabled' });
-    if (bearer(req) !== PUSH_TOKEN) return sendJson(res, 401, { error: 'unauthorized' });
+    if (!AGENT_TOKEN) return sendJson(res, 503, { error: 'agent token not set' });
+    if (bearer(req) !== AGENT_TOKEN) return sendJson(res, 401, { error: 'unauthorized' });
     let payload;
     try {
       payload = JSON.parse(await readBody(req));
@@ -433,7 +464,7 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, { ok: true, received_at: state.received_at });
   }
 
-  // ---- runner channel: the process that drains the queue carries its own token
+  // ---- agent channel: draining the queue uses the same agent token
   const runnerMatch = pathname.match(
     /^\/api\/(?:commands\/next|refresh|commands\/([A-Za-z0-9_-]+)\/result|streams\/([a-z0-9-]+)\/(pause|resume))$/,
   );
@@ -442,8 +473,8 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(405).end();
       return;
     }
-    if (!RUNNER_TOKEN || bearer(req) !== RUNNER_TOKEN) {
-      return sendJson(res, 401, { error: 'runner token required' });
+    if (!AGENT_TOKEN || bearer(req) !== AGENT_TOKEN) {
+      return sendJson(res, 401, { error: 'agent token required' });
     }
     if (pathname === '/api/refresh') {
       ghCache.at = 0;
@@ -604,10 +635,9 @@ else await loadState();
 server.listen(PORT, '0.0.0.0', () => {
   const bits = [
     `listening on :${PORT}`,
-    `push ${PUSH_TOKEN ? 'enabled' : 'disabled'}`,
+    `agent ${AGENT_TOKEN ? 'enabled' : 'disabled'}`,
     `login ${DEMO ? 'bypassed (DEMO)' : PASS_HASH && SESSION_SECRET ? 'enabled' : 'MISSING'}`,
     `repos: ${REPOS.join(', ') || 'none'}`,
-    `runner ${RUNNER_TOKEN ? 'enabled' : 'disabled'}`,
   ];
   console.log(`[dashboard] ${bits.join(' · ')}`);
 });

@@ -1,22 +1,22 @@
 #!/usr/bin/env node
 // Push a collected status.json to the dashboard. Runs in the workspace box.
 //
-//   DASH_URL=https://your-host.example DASH_TOKEN=... node push_status.mjs /tmp/status.json
+//   DASH_URL=https://your-host.example DASH_AGENT_TOKEN=... node push_status.mjs /tmp/status.json
 //
-// The token is the dashboard's DASH_PUSH_TOKEN, from your own env or secret store.
+// The token is the dashboard's single agent token, from your own env or secret store.
 
 import { readFile } from 'node:fs/promises';
 
 const file = process.argv[2] || '/tmp/status.json';
 const base = (process.env.DASH_URL || '').replace(/\/+$/, '');
-const token = process.env.DASH_TOKEN || '';
+const token = process.env.DASH_AGENT_TOKEN || process.env.DASH_TOKEN || '';
 
 if (!base) {
   console.error('DASH_URL is not set');
   process.exit(2);
 }
 if (!token) {
-  console.error('DASH_TOKEN is not set');
+  console.error('DASH_AGENT_TOKEN is not set');
   process.exit(2);
 }
 

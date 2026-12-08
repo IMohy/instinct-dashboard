@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Drain the dashboard's command queue.
 //
-//   DASH_URL=https://your-host.example DASH_RUNNER_TOKEN=... node agent/run_commands.mjs
+//   DASH_URL=https://your-host.example DASH_AGENT_TOKEN=... node agent/run_commands.mjs
 //
 // One pass by default, then exit, so it can be run from cron or from whatever
 // already ticks in your setup. Set LOOP=1 to keep going.
@@ -22,14 +22,14 @@
 // here, so it is never silently swallowed.
 
 const base = (process.env.DASH_URL || '').replace(/\/+$/, '');
-const token = process.env.DASH_RUNNER_TOKEN || '';
+const token = process.env.DASH_AGENT_TOKEN || process.env.DASH_RUNNER_TOKEN || '';
 const routeCmd = process.env.ROUTE_CMD || '';
 const refreshCmd = process.env.REFRESH_CMD || '';
 const loop = /^(1|true|yes)$/i.test(process.env.LOOP || '');
 const idleMs = Number(process.env.IDLE_MS || 5000);
 
 if (!base) { console.error('DASH_URL is not set'); process.exit(2); }
-if (!token) { console.error('DASH_RUNNER_TOKEN is not set'); process.exit(2); }
+if (!token) { console.error('DASH_AGENT_TOKEN is not set'); process.exit(2); }
 
 const headers = {
   authorization: `Bearer ${token}`,

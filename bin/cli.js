@@ -1,12 +1,15 @@
 #!/usr/bin/env node
 // Entry point. Zero configuration: on first boot this generates the login
-// password, the push token, the runner token and the session secret, writes them
-// to a state file only you can read, and prints how to connect an agent.
+// password, one agent token and the session secret, writes them to a state file
+// only you can read, and prints what to tell an agent.
 //
 //   npx --yes github:IMohy/instinct-dashboard            # start it
-//   npx --yes github:IMohy/instinct-dashboard connect    # print the push command
+//   npx --yes github:IMohy/instinct-dashboard connect    # what to paste to an agent
+//   npx --yes github:IMohy/instinct-dashboard connect --json   # url + token, for an agent
 //
-// Anything you set in the environment wins over the generated values.
+// The password is for the person. The agent token is for the agent: it pushes
+// state in and takes commands out. Anything you set in the environment wins over
+// the generated values.
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -66,8 +69,7 @@ function ensureState() {
     created_at: new Date().toISOString(),
     password: humanPassword(),
     pass_hash: null,
-    push_token: token(),
-    runner_token: token(),
+    agent_token: token(),
     session_secret: crypto.randomBytes(32).toString('hex'),
   };
   state.pass_hash = hashPassword(state.password);
@@ -76,21 +78,23 @@ function ensureState() {
 }
 
 function connectText(state, url) {
-  const push = [
-    `curl -sS -X POST ${url}/api/status \\`,
-    `  -H "authorization: Bearer ${state.push_token}" \\`,
-    '  -H "content-type: application/json" \\',
-    '  --data @status.json',
-  ].join('\n');
   return `
-Connect an agent (one command):
+Tell your agent (paste this):
 
-${push}
+  The work dashboard is running at ${url}. Connect to it: read SETUP.md in
+  https://github.com/IMohy/instinct-dashboard, then push a status payload to
+  ${url}/api/status every ten minutes and drain ${url}/api/commands/next on the
+  same tick. Get the agent token with:
+    npx --yes github:IMohy/instinct-dashboard connect --json
 
-The payload schema is in SETUP.md; only generated_at is required.
-Run the command queue (optional):
+  One token covers pushing state in and taking commands out. Do not ask me for
+  a token.
 
-  DASH_URL=${url} DASH_RUNNER_TOKEN=${state.runner_token} node agent/run_commands.mjs
+The token itself, if you would rather hand it over directly:
+
+  ${state.agent_token}
+
+The login password is separate and belongs to you, not the agent.
 `;
 }
 
@@ -106,7 +110,8 @@ function banner(state, fresh, url) {
   lines.push(
     `  state       ${home}`,
     '',
-    `  push token  ${state.push_token}`,
+    `  agent token ${state.agent_token}`,
+    '              one token: pushes status in, takes commands out',
     '',
   );
   return lines.join('\n');
@@ -116,15 +121,16 @@ if (command === 'help' || command === '--help' || command === '-h') {
   console.log(`instinct-dashboard
 
   start            run the dashboard (default)
-  connect          print the command that pushes status, with the stored token
+  connect          print what to paste to an agent, with the stored token
+  connect --json   print { url, agent_token, state_file } for an agent to read
   state            print where the state file lives
 
 Options
   --port N         listen port (default 3000, or $PORT)
   --host NAME      host to print in the connect instructions
 
-Environment overrides: DASH_PASS_HASH, DASH_PUSH_TOKEN, DASH_RUNNER_TOKEN,
-DASH_SESSION_SECRET, DASH_REPOS, GITHUB_TOKEN, DATA_DIR, DASH_HOME.
+Environment overrides: DASH_PASS_HASH, DASH_AGENT_TOKEN, DASH_SESSION_SECRET,
+DASH_REPOS, GITHUB_TOKEN, DATA_DIR, DASH_HOME.
 `);
   process.exit(0);
 }
@@ -132,7 +138,16 @@ DASH_SESSION_SECRET, DASH_REPOS, GITHUB_TOKEN, DATA_DIR, DASH_HOME.
 const { state, fresh } = ensureState();
 
 if (command === 'connect') {
-  console.log(connectText(state, baseUrl));
+  if (args.includes('--json')) {
+    console.log(JSON.stringify({
+      url: baseUrl,
+      agent_token: state.agent_token,
+      state_file: stateFile,
+      repo: 'https://github.com/IMohy/instinct-dashboard',
+    }));
+  } else {
+    console.log(connectText(state, baseUrl));
+  }
   process.exit(0);
 }
 
@@ -143,15 +158,14 @@ if (command === 'state') {
 
 process.env.DASH_PASS_HASH ||= state.pass_hash;
 process.env.DASH_SESSION_SECRET ||= state.session_secret;
-process.env.DASH_PUSH_TOKEN ||= state.push_token;
-process.env.DASH_RUNNER_TOKEN ||= state.runner_token;
+process.env.DASH_AGENT_TOKEN ||= state.agent_token;
 process.env.DATA_DIR ||= home;
 process.env.PORT = port;
 
 console.log(banner(state, fresh, baseUrl));
 if (fresh) {
   console.log(`  This is the only time the password is printed. It is stored in ${stateFile}`);
-  console.log('  (mode 600). Delete that file to start over with a new password and tokens.\n');
+  console.log('  (mode 600). Delete that file to start over with a new password and token.\n');
 }
 console.log(connectText(state, baseUrl));
 
