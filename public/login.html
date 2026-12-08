@@ -43,7 +43,34 @@
   <div class="auth-err" id="e"></div>
 </form>
 
-<script src="/i18n.js"></script>
+<script>
+  // Login stays a static page. It carries the handful of strings it needs so it
+  // never depends on the app bundle having loaded.
+  (function () {
+    var D = {
+      ar: { loginTitle: 'لوحة الشغل', loginWrong: 'كلمة السر غلط.', loginThrottled: 'محاولات كتير، استنى شوية.', loginOffline: 'مش قادر أوصل للسيرفر.', dir: 'rtl' },
+      en: { loginTitle: 'Work dashboard', loginWrong: 'Wrong password.', loginThrottled: 'Too many attempts, wait a minute.', loginOffline: 'Cannot reach the server.', dir: 'ltr' }
+    };
+    var lang = 'ar';
+    function t(k) { return (D[lang] && D[lang][k]) || D.en[k] || k; }
+    function detectLang() {
+      var q = new URLSearchParams(location.search).get('lang');
+      if (q && D[q]) return q;
+      try { var s = localStorage.getItem('dash.lang'); if (s && D[s]) return s; } catch (e) {}
+      var n = (navigator.language || 'ar').slice(0, 2).toLowerCase();
+      return D[n] ? n : 'ar';
+    }
+    function setLang(next) {
+      lang = D[next] ? next : 'en';
+      document.documentElement.lang = lang;
+      document.documentElement.dir = D[lang].dir;
+      try { localStorage.setItem('dash.lang', lang); } catch (e) {}
+      return lang;
+    }
+    function getLang() { return lang; }
+    window.DashI18n = { t: t, setLang: setLang, getLang: getLang, detectLang: detectLang };
+  })();
+</script>
 <script>
 (function () {
   const { t, setLang, getLang, detectLang } = window.DashI18n;
