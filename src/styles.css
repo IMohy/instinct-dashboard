@@ -972,11 +972,17 @@ button.mini:focus-visible,
 
   body { padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px)); }
 
+  /* the shell is a two-column grid with min-height:100vh on desktop. Stacked
+     on a phone, its auto rows stretch to fill that height, which turned the
+     compact bar into a tall band on short pages. Start-align the rows and the
+     bar takes its content height. */
+  .shell { grid-template-columns: minmax(0, 1fr); align-content: start; }
   .side {
     position: sticky;
     top: 0;
     z-index: 30;
     height: auto;
+    align-self: start;
     flex-direction: row;
     align-items: center;
     gap: 10px;
