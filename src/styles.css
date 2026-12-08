@@ -139,6 +139,10 @@ button { font: inherit; color: inherit; }
   background: var(--accent);
   border-radius: 2px;
 }
+/* in RTL the start edge is the sidebar's outer edge, which lands on the page
+   border and clips; keep the marker just inside the item instead */
+[dir="rtl"] .nav-item.active::before { inset-inline-start: 0;
+}
 .nav-item.active .nav-count { color: var(--accent-strong); }
 .nav-item.attention .nav-count { color: var(--waiting); }
 
