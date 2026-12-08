@@ -30,7 +30,7 @@ button { font: inherit; color: inherit; }
 [hidden] { display: none !important; }
 
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent-strong);
   outline-offset: 2px;
   border-radius: var(--radius-sm);
 }
@@ -744,7 +744,7 @@ body.refreshing #ov-activity { opacity: 0.9; }
   transition: border-color var(--dur) var(--ease);
 }
 .command-form input::placeholder { color: var(--faint); }
-.command-form input:focus { border-color: var(--accent); outline: none; }
+.command-form input:focus { border-color: var(--line-strong); outline: 2px solid var(--accent-strong); outline-offset: 1px; }
 .command-form input[aria-invalid='true'] { border-color: var(--stopped); }
 .command-form .btn { height: 32px; }
 
@@ -787,7 +787,7 @@ body.auth { display: grid; place-items: center; min-height: 100vh; padding: 24px
   font-family: var(--font-ui);
   font-size: var(--t-base);
 }
-.auth-card input:focus { border-color: var(--accent); outline: none; }
+.auth-card input:focus { border-color: var(--line-strong); outline: 2px solid var(--accent-strong); outline-offset: 1px; }
 .auth-card button {
   margin-top: 6px;
   height: 36px;
@@ -875,7 +875,7 @@ button.mini,
   background: var(--surface-2);
   border: 1px solid var(--line-strong, var(--line));
   border-radius: 3px;
-  box-shadow: 2px 2px 0 var(--shadow-ink, rgba(0, 0, 0, 0.14));
+  box-shadow: var(--sh-2);
   transition: transform 120ms var(--ease), box-shadow 120ms var(--ease), background 120ms var(--ease), color 120ms var(--ease);
   cursor: pointer;
 }
@@ -888,7 +888,7 @@ button.mini:hover,
 #refresh-btn:hover,
 .tab:hover {
   transform: translate(-1px, -1px);
-  box-shadow: 3px 3px 0 var(--shadow-ink, rgba(0, 0, 0, 0.18));
+  box-shadow: var(--sh-3);
   background: var(--surface-3);
 }
 
@@ -900,7 +900,7 @@ button.mini:active,
 #refresh-btn:active,
 .tab:active {
   transform: translate(1px, 1px);
-  box-shadow: 1px 1px 0 var(--shadow-ink, rgba(0, 0, 0, 0.2));
+  box-shadow: var(--sh-1);
 }
 
 .btn:focus-visible,
@@ -910,7 +910,7 @@ button.mini:focus-visible,
 .signout:focus-visible,
 #refresh-btn:focus-visible,
 .tab:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent-strong);
   outline-offset: 2px;
 }
 
@@ -922,7 +922,7 @@ button.mini:focus-visible,
   font-weight: 600;
 }
 #refresh-btn:hover { background: color-mix(in oklab, var(--accent) 88%, black); }
-#refresh-btn[disabled] { opacity: 0.6; cursor: progress; transform: none; box-shadow: 1px 1px 0 var(--shadow-ink, rgba(0, 0, 0, 0.14)); }
+#refresh-btn[disabled] { opacity: 0.6; cursor: progress; transform: none; box-shadow: var(--sh-1); }
 
 /* the palette switch reads as three little paper chips */
 .theme-btn[aria-pressed='true'] {
