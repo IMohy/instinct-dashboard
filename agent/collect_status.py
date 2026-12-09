@@ -260,11 +260,30 @@ def usage_from_tasks(tasks, rules):
     if not rows:
         return None
     rows.sort(key=lambda row: row["percent_used"], reverse=True)
+    used = min(100, round(total * 100))
+    now = datetime.now(timezone.utc)
+    day_end = now.astimezone(TZ).replace(hour=23, minute=59, second=59, microsecond=0)
     return {
-        "updated_at": to_iso(datetime.now(timezone.utc)),
-        "percent_used": min(100, round(total * 100)),
+        # the shape the page reads: what is used, what is left, when the window
+        # closes and when the number was read
+        "percent_used_today": used,
+        "percent_remaining": max(0, 100 - used),
+        "read_at": to_iso(now),
+        "window_ends_at": to_iso(day_end),
         "streams": rows,
     }
+
+
+def stream_summary(report, window_hours=WINDOW_HOURS):
+    """The stream's last word, as the page shows it.
+
+    A stream that ran inside the window but sent no report is a real row: it is
+    alive and it said nothing. An empty cell reads as a broken row, so it gets a
+    sentence that states exactly that instead.
+    """
+    if report:
+        return scrub(report).strip().split("\n")[0][:SUMMARY_CHARS]
+    return "active, no report in the last %dh" % window_hours
 
 
 def main():
@@ -333,7 +352,7 @@ def main():
                 "state": state,
                 "state_label": label_state,
                 "last_active": last_active or (to_iso(parse_ts(reports[0][0])) if reports else None),
-                "summary": scrub(reports[0][1]).strip().split("\n")[0][:SUMMARY_CHARS] if last_report else "",
+                "summary": stream_summary(last_report),
                 "links": safe_links(last_report),
                 "updates_window": len(reports),
             }

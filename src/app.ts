@@ -158,8 +158,16 @@ function initialTheme(): ThemeName {
 
 /* ---------- data ---------- */
 
+// The server hands the page a per-session CSRF token with every status read, and
+// every state-changing request carries it back: a cross-site page cannot read it,
+// so it cannot post a command with the session cookie attached.
+let csrfToken: string | null = null;
+
 async function getJson<T>(url: string, options?: RequestInit): Promise<T> {
-  const res = await fetch(url, { cache: 'no-store', ...options });
+  const method = String(options?.method || 'GET').toUpperCase();
+  const headers = new Headers(options?.headers || {});
+  if (method !== 'GET' && csrfToken) headers.set('x-csrf-token', csrfToken);
+  const res = await fetch(url, { cache: 'no-store', ...options, headers });
   if (res.status === 401) {
     location.replace('/login');
     throw new Error('signed out');
@@ -173,6 +181,7 @@ async function loadStatus() {
     const previous = view.status?.payload?.generated_at;
     const next = await getJson<StatusResponse>('/api/status');
     view.status = next;
+    if (typeof next.csrf === 'string') csrfToken = next.csrf;
     view.paused = next.paused ?? {};
     const current = next.payload?.generated_at;
     if (view.refresh && view.refresh.phase === 'waiting' && current && current !== view.refresh.since) {
@@ -1145,9 +1154,15 @@ async function startRefresh() {
   renderFreshness();
 }
 
-async function commandAction(id: string, action: string): Promise<void> {
+async function commandAction(id: string, action: string, text?: string): Promise<void> {
   try {
-    const data = await getJson<{ command: Command }>(`/api/commands/${encodeURIComponent(id)}/${action}`, { method: 'POST' });
+    const data = await getJson<{ command: Command }>(`/api/commands/${encodeURIComponent(id)}/${action}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      // the click confirms this exact text, so a row that changed under it cannot
+      // be confirmed by accident
+      body: JSON.stringify({ text: text ?? '' }),
+    });
     view.commands = view.commands.map((c) => (c.id === data.command.id ? data.command : c));
     view.signatures.queue = '';
     renderQueue(true);
@@ -1176,8 +1191,8 @@ function renderQueue(force = false): void {
       <td class="num">${relCell(c.created_at)}</td>
       <td class="clip"><span dir="auto" title="${esc(outcome)}">${esc(outcome || (needs ? t('needsConfirm') : '—'))}</span></td>
       <td class="c-act">${needs
-        ? `<button class="mini" type="button" data-cmd="${esc(c.id)}" data-act="confirm">${esc(t('confirm'))}</button>
-           <button class="mini warn" type="button" data-cmd="${esc(c.id)}" data-act="cancel">${esc(t('cancel'))}</button>`
+        ? `<button class="mini" type="button" data-cmd="${esc(c.id)}" data-act="confirm" data-text="${esc(c.text)}">${esc(t('confirm'))}</button>
+           <button class="mini warn" type="button" data-cmd="${esc(c.id)}" data-act="cancel" data-text="${esc(c.text)}">${esc(t('cancel'))}</button>`
         : ''}</td>
     </tr>`;
   }).join('');
@@ -1187,7 +1202,7 @@ function renderQueue(force = false): void {
   </table>`;
 
   box.querySelectorAll<HTMLElement>('[data-cmd]').forEach((btn) => {
-    btn.addEventListener('click', () => commandAction(btn.dataset.cmd ?? '', btn.dataset.act ?? ''));
+    btn.addEventListener('click', () => commandAction(btn.dataset.cmd ?? '', btn.dataset.act ?? '', btn.dataset.text ?? ''));
   });
 }
 
@@ -1403,6 +1418,21 @@ window.addEventListener('hashchange', () => showSection(sectionFromHash()));
 
 const refreshBtn = el('refresh-btn');
 if (refreshBtn) refreshBtn.addEventListener('click', startRefresh);
+
+// Signing out is a POST with the CSRF token, so nothing on another site can end
+// the session with an <img> tag.
+const signOutBtn = document.getElementById('signout');
+if (signOutBtn) {
+  signOutBtn.addEventListener('click', async () => {
+    try {
+      await fetch('/api/logout', {
+        method: 'POST',
+        headers: csrfToken ? { 'x-csrf-token': csrfToken } : {},
+      });
+    } catch { /* the redirect below is what matters */ }
+    location.replace('/login');
+  });
+}
 
 const form = el('command-form');
 if (form) {

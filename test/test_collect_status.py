@@ -51,9 +51,11 @@ class UsageTests(unittest.TestCase):
         tasks = [{"name": "sprout autonomous build", "cost_today_pct": 0.08}]
         usage = cs.usage_from_tasks(tasks, self.RULES)
         self.assertIsNotNone(usage)
-        self.assertEqual(usage["percent_used"], 8)
+        self.assertEqual(usage["percent_used_today"], 8)
+        self.assertEqual(usage["percent_remaining"], 92)
         self.assertEqual(usage["streams"], [{"name": "Sprout build", "percent_used": 8.0}])
-        self.assertIn("updated_at", usage)
+        self.assertIn("read_at", usage)
+        self.assertIn("window_ends_at", usage)
 
     def test_platform_spend_counts_in_the_total(self):
         tasks = [
@@ -61,7 +63,8 @@ class UsageTests(unittest.TestCase):
             {"name": "platform thing", "cost_today_pct": 0.5},
         ]
         usage = cs.usage_from_tasks(tasks, self.RULES)
-        self.assertEqual(usage["percent_used"], 58)
+        self.assertEqual(usage["percent_used_today"], 58)
+        self.assertEqual(usage["percent_remaining"], 42)
         self.assertEqual([row["percent_used"] for row in usage["streams"]], [50.0, 8.0])
 
     def test_no_cost_means_no_usage_block(self):
@@ -69,7 +72,22 @@ class UsageTests(unittest.TestCase):
 
     def test_usage_is_capped_at_100(self):
         tasks = [{"name": "a", "cost_today_pct": 0.9}, {"name": "b", "cost_today_pct": 0.9}]
-        self.assertEqual(cs.usage_from_tasks(tasks, self.RULES)["percent_used"], 100)
+        usage = cs.usage_from_tasks(tasks, self.RULES)
+        self.assertEqual(usage["percent_used_today"], 100)
+        self.assertEqual(usage["percent_remaining"], 0)
+
+
+class SummaryTests(unittest.TestCase):
+    """A stream with no report is a real row: it gets a sentence, never a blank cell."""
+
+    def test_no_report_says_so(self):
+        self.assertEqual(cs.stream_summary("", 8), "active, no report in the last 8h")
+
+    def test_a_report_is_its_first_line(self):
+        self.assertEqual(cs.stream_summary("Deploy is green.\nSecond line."), "Deploy is green.")
+
+    def test_a_report_is_clipped(self):
+        self.assertLessEqual(len(cs.stream_summary("x" * 400)), cs.SUMMARY_CHARS)
 
 
 if __name__ == "__main__":
