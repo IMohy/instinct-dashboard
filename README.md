@@ -315,7 +315,7 @@ Motion is transform and opacity only, with expo easing, and it stops under
 `prefers-reduced-motion`. On small screens the decorative motion is dropped
 rather than shrunk, and in-flight animation is cancelled when you switch section.
 
-## Layout
+## Files
 
 ```
 server.js                 zero-dependency Node server: gate, static assets, push API, command queue, GitHub panel
@@ -339,6 +339,11 @@ demo/status.example.json  a full example payload
 demo/github.example.json  example repo panel data
 config/streams.example.json
 ```
+
+To work on the page itself, `npm install` once, then `npm run dev` for the Vite
+dev server on http://localhost:5173, which proxies `/api` and `/login` to the
+Node server on 3000. `npm run build` writes `dist/`, which is what the server
+serves.
 
 ## Deploying
 
