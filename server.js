@@ -931,7 +931,9 @@ const server = http.createServer(async (req, res) => {
       const cmd = claimNext();
       if (!cmd) return sendJson(res, 200, { command: null });
       await saveStore();
-      console.log('[dashboard] command claimed:', cmd.id, JSON.stringify(cmd.text).slice(0, 80));
+      // the id is enough to follow a command; its text is the owner's own work
+      // text and does not belong in a log the deploy platform keeps and shows
+      console.log('[dashboard] command claimed:', cmd.id);
       return sendJson(res, 200, { command: cmd });
     }
     if (runnerMatch[1]) {
