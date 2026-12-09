@@ -630,6 +630,19 @@ async function authAgent(req) {
   return { token: match };
 }
 
+// Same answer for a read either scope may make.
+function agentDeniedAny(res, auth, scopes) {
+  if (!auth.token) {
+    sendJson(res, auth.status || 401, { error: auth.error || 'agent token required' });
+    return true;
+  }
+  if (!scopes.some((scope) => auth.token.scopes.includes(scope))) {
+    sendJson(res, 403, { error: `this token has neither the ${scopes.join(' nor the ')} scope` });
+    return true;
+  }
+  return false;
+}
+
 // Answers 401/403 and returns true when the request must stop here.
 function agentDenied(res, auth, scope) {
   if (!auth.token) {
@@ -1019,9 +1032,13 @@ async function handle(req, res) {
     return sendJson(res, 200, { ok: true, event });
   }
 
-  // the agent can ask whether its last push landed, without reading the board
+  // The agent can ask whether its last push landed without reading the board.
+  // Either scope may ask. The runner asks the same question around REFRESH_CMD
+  // to confirm the panel re-read, and a refresh command that cannot confirm
+  // itself is a worse trade than a read that reveals two timestamps and nothing
+  // else: no payload, no command, no repo, no token.
   if (pathname === '/api/state' && req.method === 'GET') {
-    if (agentDenied(res, await authAgent(req), 'push')) return;
+    if (agentDeniedAny(res, await authAgent(req), ['push', 'commands'])) return;
     return sendJson(res, 200, {
       generated_at: state.payload ? state.payload.generated_at || null : null,
       received_at: state.received_at || null,
