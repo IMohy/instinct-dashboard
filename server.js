@@ -547,7 +547,8 @@ const server = http.createServer(async (req, res) => {
     return redirect(res, '/login');
   }
 
-  if (pathname === '/login' && !DEMO) return redirect(res, '/');
+  // signed in already, or DEMO where there is no login: never leave /login as a 404
+  if (pathname === '/login') return redirect(res, '/');
 
   if (pathname === '/api/status' && req.method === 'GET') {
     const now = Date.now();
