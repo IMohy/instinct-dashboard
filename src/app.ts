@@ -8,7 +8,7 @@ import type {
   Stream,
 } from '../shared/types';
 
-type Section = 'overview' | 'streams' | 'todos' | 'commands' | 'activity';
+type Section = 'overview' | 'morning' | 'streams' | 'todos' | 'commands' | 'activity';
 type ThemeName = 'retro' | 'graphite' | 'spruce';
 
 interface RefreshRound {
@@ -69,7 +69,7 @@ const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').match
 if (reduceMotion) document.body.classList.add('no-motion');
 const smallScreen = window.matchMedia('(max-width: 640px)');
 
-const SECTIONS: Section[] = ['overview', 'streams', 'todos', 'commands', 'activity'];
+const SECTIONS: Section[] = ['overview', 'morning', 'streams', 'todos', 'commands', 'activity'];
 const THEMES: ThemeName[] = ['retro', 'graphite', 'spruce'];
 const THEME_KEY = 'dash.theme';
 
@@ -485,6 +485,14 @@ function sectionSub(name: Section): string {
     });
   }
   if (name === 'streams') return t('subStreams', { n: streams.length });
+  if (name === 'morning') {
+    const morning = payload.morning;
+    const entries = (morning && morning.entries) || [];
+    return t('subMorning', {
+      n: (morning && morning.done) ?? entries.length,
+      agents: (morning && morning.agents) ?? 0,
+    });
+  }
   if (name === 'todos') return t('subTodos', { n: todos.length });
   if (name === 'commands') return t('subCommands', { n: view.commands.length });
   return t('subActivity', { n: ((payload && payload.activity) || []).length });
@@ -821,6 +829,63 @@ function renderStateSummary() {
 
 /* ---------- needs you (overview) ---------- */
 
+/* ---------- morning report ---------- */
+
+function clockLabel(iso?: string | null): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+}
+
+function renderMorning() {
+  const payload = view.status && view.status.payload;
+  const morning = payload && payload.morning;
+  const list = el('morning-list');
+  const lede = el('morning-lede');
+  const hint = el('morning-hint');
+  if (!list || !lede) return;
+  const entries = (morning && morning.entries) || [];
+  if (hint) {
+    hint.textContent =
+      morning && morning.from && morning.to
+        ? t('morningWindow', { from: clockLabel(morning.from), to: clockLabel(morning.to) })
+        : '';
+  }
+  if (!morning) {
+    lede.textContent = '';
+    list.innerHTML = `<li class="morning-empty">${doodleEmpty(t('morningEmpty'), 'loop')}</li>`;
+    return;
+  }
+  const done = morning.done ?? entries.length;
+  const agents = morning.agents ?? 0;
+  lede.textContent = t('morningLede', {
+    agents: String(agents),
+    n: String(done),
+    hours: String(Math.max(1, Math.round(morning.hours ?? 0))),
+  });
+  if (!entries.length) {
+    list.innerHTML = `<li class="morning-empty">${doodleEmpty(t('morningNone'), 'loop')}</li>`;
+    return;
+  }
+  list.innerHTML = entries
+    .map((e) => {
+      const kind = e.kind || 'report';
+      return `<li class="m-item" data-kind="${esc(kind)}">
+      <span class="m-time mono">${esc(clockLabel(e.ts))}</span>
+      <span class="m-rail" aria-hidden="true"><i></i></span>
+      <div class="m-body">
+        <div class="m-head">
+          <span class="m-who" dir="auto">${esc(e.who)}</span>
+          <span class="m-kind" data-kind="${esc(kind)}">${esc(t(`kind.${kind}`))}</span>
+        </div>
+        <p class="m-text">${esc(e.text)}</p>
+      </div>
+    </li>`;
+    })
+    .join('');
+}
+
 function renderNeeds() {
   const payload = view.status && view.status.payload;
   const streams = (payload && payload.streams) || [];
@@ -1140,6 +1205,7 @@ function renderNavCounts() {
   const pending = view.commands.filter((c) => ['received', 'running', 'needs_confirmation'].includes(c.state)).length;
   setCount('count-overview', counts.waiting ?? '');
   setCount('count-streams', streams.length || '');
+  setCount('count-morning', ((payload && payload.morning && payload.morning.entries) || []).length || '');
   setCount('count-todos', todos.length || '');
   setCount('count-commands', pending || view.commands.length || '');
   setCount('count-activity', ((payload && payload.activity) || []).length || '');
@@ -1154,6 +1220,7 @@ function renderAll() {
   renderKpis();
   renderSignal();
   renderUsage();
+  renderMorning();
   renderStreams();
   renderStateSummary();
   renderNeeds();

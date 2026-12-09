@@ -29,6 +29,8 @@ OUT_PATH = os.environ.get("OUT_PATH", "/tmp/status.json")
 WINDOW_HOURS = int(os.environ.get("DASH_WINDOW_HOURS", os.environ.get("WINDOW_HOURS", "8")))
 MAX_STREAMS = 8
 MAX_ACTIVITY = 12
+MAX_MORNING = 40
+NIGHT_START_HOUR = int(os.environ.get("DASH_NIGHT_START_HOUR", "22"))
 SUMMARY_CHARS = 120
 UTC_OFFSET = float(os.environ.get("DASH_UTC_OFFSET", "0"))
 TZ = timezone(timedelta(hours=UTC_OFFSET))
@@ -136,6 +138,32 @@ def tool_command(text):
     return args.get("command", "") or ""
 
 
+KIND_RULES = [
+    ("deploy", re.compile(r"\b(deploy\w*|shipped|is live|released)\b", re.IGNORECASE)),
+    ("merge", re.compile(r"\b(merged|merge|PR #\d+|pull request)\b", re.IGNORECASE)),
+    ("fix", re.compile(r"\b(fix\w*|solved|patched|closed|done)\b", re.IGNORECASE)),
+    ("test", re.compile(r"\b(test\w*|QA|verified|pass(?:ed)?|fail(?:ed)?)\b", re.IGNORECASE)),
+    ("doc", re.compile(r"\b(docs?|README|documentation|screenshots?)\b", re.IGNORECASE)),
+]
+
+
+def classify_line(text):
+    for kind, pattern in KIND_RULES:
+        if pattern.search(text or ""):
+            return kind
+    return "report"
+
+
+def night_window(now):
+    """From the last time the night started (default 22:00 local) until now."""
+    start = now.replace(hour=NIGHT_START_HOUR, minute=0, second=0, microsecond=0)
+    if start > now:
+        start -= timedelta(days=1)
+    if (now - start) > timedelta(hours=14):
+        start = now - timedelta(hours=14)
+    return start, now
+
+
 def scrub(text):
     out = text or ""
     for pattern, repl in SCRUB:
@@ -226,6 +254,7 @@ def main():
 
     streams = []
     send_index = []
+    agent_labels = {}
 
     def sends_of(agent_id, limit=8):
         return sql(
@@ -241,6 +270,7 @@ def main():
         if not agent_id:
             continue
         slug, label = stream_identity(task.get("name"), rules)
+        agent_labels[agent_id] = label
 
         reports = []
         for ts, text in sends_of(agent_id):
@@ -332,6 +362,43 @@ def main():
         key = hour.strftime("%Y-%m-%d %H")
         timeline.append({"label": hour.strftime("%H:00"), "count": buckets.get(key, 0)})
 
+    morning_start, morning_end = night_window(now)
+    morning_entries = []
+    if agent_labels:
+        rows = sql(
+            "SELECT agent_id, ts, text FROM chat_events WHERE agent_id IN (%s) AND role='tool' "
+            "AND kind='tool_started' AND text LIKE '%%agent_message send%%' AND ts >= %s AND ts <= %s "
+            "ORDER BY ts"
+            % (
+                ",".join(q(a) for a in agent_labels),
+                q(morning_start.isoformat()),
+                q(morning_end.isoformat()),
+            )
+        )
+        for agent_id, ts, text in rows:
+            body = extract_message(tool_command(text))
+            line = scrub(body).strip().split("\n")[0][:SUMMARY_CHARS]
+            iso = to_iso(parse_ts(ts))
+            if not line or not iso:
+                continue
+            morning_entries.append(
+                {
+                    "ts": iso,
+                    "who": agent_labels.get(agent_id, "update"),
+                    "kind": classify_line(body),
+                    "text": line,
+                }
+            )
+    morning_entries = morning_entries[-MAX_MORNING:]
+    morning = {
+        "from": to_iso(morning_start),
+        "to": to_iso(morning_end),
+        "hours": round((morning_end - morning_start).total_seconds() / 3600, 1),
+        "done": len(morning_entries),
+        "agents": len({e["who"] for e in morning_entries}),
+        "entries": morning_entries,
+    }
+
     todo_items = []
     for todo in todos:
         if todo.get("status") != "open":
@@ -361,13 +428,14 @@ def main():
         "todos": todo_items,
         "activity": activity,
         "timeline": timeline,
+        "morning": morning,
     }
 
     with open(OUT_PATH, "w", encoding="utf-8") as fh:
         json.dump(payload, fh, ensure_ascii=False, indent=1)
 
-    print("wrote %s: %d streams, %d todos, %d activity, %d timeline buckets"
-          % (OUT_PATH, len(streams), len(todo_items), len(activity), len(timeline)))
+    print("wrote %s: %d streams, %d todos, %d activity, %d timeline buckets, %d morning lines"
+          % (OUT_PATH, len(streams), len(todo_items), len(activity), len(timeline), len(morning_entries)))
 
 
 if __name__ == "__main__":

@@ -19,6 +19,10 @@ Every image below is the page running on the demo payload that ships in `demo/` 
 | --- | --- |
 | ![Activity in English](docs/shot-1440-en-activity.png) | ![Activity in Arabic](docs/shot-1440-ar-activity.png) |
 
+| Morning report, English | Morning report, Arabic |
+| --- | --- |
+| ![Morning report in English](docs/shot-1440-en-morning.png) | ![Morning report in Arabic](docs/shot-1440-ar-morning.png) |
+
 | Commands, English | Commands, Arabic |
 | --- | --- |
 | ![Commands in English](docs/shot-1440-en-commands.png) | ![Commands in Arabic](docs/shot-1440-ar-commands.png) |
@@ -37,7 +41,8 @@ Every image below is the page running on the demo payload that ships in `demo/` 
 
 - **Freshness, permanently.** The header carries the age of the last payload. Past 20 minutes it turns amber, past an hour red, and a banner states that what is below is the last known state rather than the current one. If the push stops, the page says so instead of showing a cheerful stale screen.
 - **Work signal.** An hourly curve of how much moved in the window, so a burst or a gap is visible at a glance.
-- **A sidebar, not one long page.** Five sections, each with its own space: overview, work streams, todos, commands, activity. The current one lives in the URL (`#streams`), so a link opens straight to it.
+- **A sidebar, not one long page.** Six sections, each with its own space: overview, morning, work streams, todos, commands, activity. The current one lives in the URL (`#streams`), so a link opens straight to it.
+- **Morning report.** One timeline of everything the agents reported between the last night start (22:00 by default) and now, newest at the bottom: time, who, what kind of move it was, and the line itself. It answers "what happened while I slept" on one screen instead of in a feed you have to reconstruct.
 - **Counters.** Working now, waiting on you, open todos, updates in the window, each with the ratio it is drawn from.
 - **Work streams as a table, grouped by state.** The same fields in the same place on every row: stream, the last line the agent reported, when it last moved, updates in the window, up to two links, pause control. Numbers sit in their own aligned columns so a column can be scanned.
 - **Usage.** Percent of today's budget used and left, hours left in the day, and a per-stream breakdown. It carries its own timestamp, so a stale figure is labelled stale instead of shown as current.
@@ -242,7 +247,17 @@ Only `generated_at` is required. Every other field is optional, and missing piec
     { "ts": "2026-01-01T08:57:00Z", "kind": "agent", "who": "Billing API", "text": "Pushed the refund endpoint." },
     { "ts": "2026-01-01T08:54:00Z", "kind": "user", "who": "you", "text": "match the new brand" }
   ],
-  "timeline": [{ "label": "08:00", "count": 6 }]
+  "timeline": [{ "label": "08:00", "count": 6 }],
+  "morning": {
+    "from": "2025-12-31T22:00:00Z",        // the night window the collector looked at
+    "to": "2026-01-01T09:00:00Z",
+    "hours": 11,
+    "done": 12,                            // lines in the window
+    "agents": 4,                           // distinct agents that reported
+    "entries": [
+      { "ts": "2025-12-31T22:14:00Z", "who": "Billing API", "kind": "fix", "text": "Webhook retries no longer double-post a charge" }
+    ]                                       // kind: fix | merge | deploy | test | doc | report
+  }
 }
 ```
 
@@ -267,6 +282,7 @@ DASH_URL=https://your-host.example DASH_AGENT_TOKEN=... node agent/push_status.m
 | `DASH_PARENT_AGENT` | agent id whose transcript holds the activity feed; auto-detected from the main agent when unset |
 | `DASH_SELF_AGENT` | the collector's own agent id, so its own reports are counted |
 | `DASH_WINDOW_HOURS` | default 8 |
+| `DASH_NIGHT_START_HOUR` | hour the morning report starts from, default `22` (local); the window is capped at 14 hours |
 | `DASH_UTC_OFFSET` | hours offset used for the hourly curve labels, default 0 |
 | `DASH_LINK_HOSTS` | comma-separated host allow-list for links, default `github.com,files.instinct.com` |
 | `OUT_PATH` | default `/tmp/status.json` |

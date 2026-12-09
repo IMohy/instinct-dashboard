@@ -62,6 +62,23 @@ export interface Usage {
   streams?: UsageStream[];
 }
 
+export interface MorningEntry {
+  ts: string;
+  who: string;
+  kind?: string;
+  text: string;
+}
+
+export interface MorningReport {
+  /* the night the collector looked at: from the last night start to now */
+  from?: string | null;
+  to?: string | null;
+  hours?: number | null;
+  done?: number | null;
+  agents?: number | null;
+  entries?: MorningEntry[];
+}
+
 export interface Counts {
   streams?: number;
   working?: number;
@@ -78,6 +95,7 @@ export interface StatusPayload {
   todos?: Todo[];
   activity?: ActivityItem[];
   timeline?: TimelineBucket[];
+  morning?: MorningReport;
   usage?: Usage;
 }
 

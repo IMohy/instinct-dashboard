@@ -41,6 +41,11 @@
         <span class="nav-label" data-i18n="nav.overview">Overview</span>
         <span class="nav-count" id="count-overview"></span>
       </a>
+      <a class="nav-item" href="#morning" data-section="morning">
+        <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M9.2 1.8a6.4 6.4 0 1 0 5 9.9A5.1 5.1 0 0 1 9.2 1.8Z"/></svg></span>
+        <span class="nav-label" data-i18n="nav.morning">Morning</span>
+        <span class="nav-count" id="count-morning"></span>
+      </a>
       <a class="nav-item" href="#streams" data-section="streams">
         <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M1.5 4h13M1.5 8h13M1.5 12h8"/></svg></span>
         <span class="nav-label" data-i18n="nav.streams">Work streams</span>
@@ -187,6 +192,18 @@
         </div>
       </section>
 
+      <!-- morning -->
+      <section class="view" id="view-morning" data-view="morning" hidden>
+        <div class="card card-morning">
+          <div class="card-head">
+            <h2><span class="idx">[01]</span><span data-i18n="morningTitle">While you slept</span></h2>
+            <span class="card-hint mono" id="morning-hint"></span>
+          </div>
+          <p class="morning-lede" id="morning-lede"></p>
+          <ol class="morning" id="morning-list"></ol>
+        </div>
+      </section>
+
       <!-- streams -->
       <section class="view" id="view-streams" data-view="streams" hidden>
         <div class="split split-wide">
@@ -265,6 +282,11 @@
     <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 16 16"><rect x="1.5" y="1.5" width="5.5" height="5.5" rx="1"/><rect x="9" y="1.5" width="5.5" height="5.5" rx="1"/><rect x="1.5" y="9" width="5.5" height="5.5" rx="1"/><rect x="9" y="9" width="5.5" height="5.5" rx="1"/></svg></span>
     <span class="tab-label" data-i18n="nav.tabOverview">Overview</span>
     <span class="tab-count" id="tab-count-overview"></span>
+  </a>
+  <a class="tab" href="#morning" data-section="morning">
+    <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M9.2 1.8a6.4 6.4 0 1 0 5 9.9A5.1 5.1 0 0 1 9.2 1.8Z"/></svg></span>
+    <span class="tab-label" data-i18n="nav.tabMorning">Morning</span>
+    <span class="tab-count" id="tab-count-morning"></span>
   </a>
   <a class="tab" href="#streams" data-section="streams">
     <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M1.5 4h13M1.5 8h13M1.5 12h8"/></svg></span>
