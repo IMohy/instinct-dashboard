@@ -931,7 +931,10 @@ async function handle(req, res) {
     refreshCookie(res, req, session);
   }
 
-  if (pathname === '/healthz') return sendJson(res, 200, { ok: true });
+  // The runtime version is here on purpose: a health check that only says "ok"
+  // cannot tell you which Node the container is actually running, and that is
+  // the first thing to confirm after a base-image or security update.
+  if (pathname === '/healthz') return sendJson(res, 200, { ok: true, node: process.version });
 
   // Static assets are public in the repo and carry no work data, so the login
   // page can load its own script and stylesheet before anyone is signed in. The

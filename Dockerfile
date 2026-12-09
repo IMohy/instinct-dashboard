@@ -2,7 +2,10 @@
 # and the runtime image carries no dependencies at all: one Node process, dist/
 # and the agent scripts. Keeping npm out of the image also keeps the build
 # reproducible on a host whose builder has no network.
-FROM node:20-alpine
+# Pinned, not floating: the runtime carries the Brotli decompression fix, and a
+# build that silently picked up an older 22.x would reintroduce the hole. Node 22
+# is the same major line the app is tested on, so nothing in the app changes.
+FROM node:22.23.4-alpine
 WORKDIR /app
 ENV NODE_ENV=production
 # state lives on a volume so a redeploy does not throw the last payload away

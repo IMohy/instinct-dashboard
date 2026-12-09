@@ -201,7 +201,7 @@ Every route and every API needs a session, except:
 
 - `POST /api/status`, `POST /api/ingest` and `GET /api/state`, which take an agent token with the `push` scope
 - the queue endpoints, which take a token with the `commands` scope
-- `/healthz`, which returns `{"ok":true}`
+- `/healthz`, which returns `{"ok":true,"node":"v22.23.4"}` — the version is the runtime the container is actually on, so a base-image update can be confirmed from outside
 - `/login` and the static assets it needs
 
 A command is never an unauthenticated write: the intake, confirm and cancel endpoints sit behind the session plus a per-session CSRF token, and a non-GET request carrying another origin is refused outright. The claim and result endpoints sit behind an agent token the browser never sees, and confirming a held command echoes its exact text back, so a row that changed under the click cannot be confirmed by accident.
