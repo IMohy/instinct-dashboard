@@ -59,3 +59,15 @@ jobs:
 
       - name: The lockout and the payload links hold up
         run: npm test
+
+  collector:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: The collector must not state what the record does not
+        run: python3 -m unittest discover -s test -p 'test_*.py' -v
