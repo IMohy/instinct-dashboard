@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, chmod } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import crypto from 'node:crypto';
 import path from 'node:path';
@@ -182,11 +182,30 @@ async function loadStore() {
   }
 }
 
+// The payload and the command queue hold the operator's own work text, so they
+// belong to this process alone. A file created by an older build is 0644 and
+// stays that way when it is rewritten, so tighten what is already there at boot.
+async function hardenDataDir() {
+  try {
+    await mkdir(DATA_DIR, { recursive: true, mode: 0o700 });
+    await chmod(DATA_DIR, 0o700);
+  } catch (err) {
+    console.error('[dashboard] could not tighten the data directory:', err.message);
+  }
+  for (const file of [DATA_FILE, COMMANDS_FILE]) {
+    try {
+      await chmod(file, 0o600);
+    } catch (err) {
+      if (err.code !== 'ENOENT') console.error('[dashboard] could not tighten', path.basename(file), err.message);
+    }
+  }
+}
+
 async function saveStore() {
   store.commands = store.commands.slice(0, MAX_COMMANDS);
   try {
-    await mkdir(DATA_DIR, { recursive: true });
-    await writeFile(COMMANDS_FILE, JSON.stringify(store), 'utf8');
+    await mkdir(DATA_DIR, { recursive: true, mode: 0o700 });
+    await writeFile(COMMANDS_FILE, JSON.stringify(store), { encoding: 'utf8', mode: 0o600 });
   } catch (err) {
     console.error('[dashboard] could not persist commands:', err.message);
   }
@@ -220,8 +239,8 @@ function commandRateOk(ip) {
 
 async function saveState() {
   try {
-    await mkdir(DATA_DIR, { recursive: true });
-    await writeFile(DATA_FILE, JSON.stringify(state), 'utf8');
+    await mkdir(DATA_DIR, { recursive: true, mode: 0o700 });
+    await writeFile(DATA_FILE, JSON.stringify(state), { encoding: 'utf8', mode: 0o600 });
   } catch (err) {
     console.error('[dashboard] could not persist status:', err.message);
   }
@@ -771,6 +790,7 @@ const server = http.createServer(async (req, res) => {
   return serveStatic(req, res, pathname);
 });
 
+await hardenDataDir();
 await loadStore();
 if (DEMO) await loadDemo();
 else await loadState();
