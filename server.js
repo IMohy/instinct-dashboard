@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseTokens, tokenMatches } from './lib/tokens.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // The Vite build lands in dist/. A source checkout without a build still works
@@ -17,13 +18,17 @@ const PORT = Number(process.env.PORT || 3000);
 
 const PASS_HASH = String(process.env.DASH_PASS_HASH || '').trim();
 const SESSION_SECRET = String(process.env.DASH_SESSION_SECRET || '').trim();
-// One token for the agent: it pushes state in and takes commands out. The human
-// login password is separate and never needs to reach the agent. The old
-// DASH_PUSH_TOKEN / DASH_RUNNER_TOKEN names are still accepted so an existing
-// deployment keeps working.
-const AGENT_TOKEN = String(
-  process.env.DASH_AGENT_TOKEN || process.env.DASH_PUSH_TOKEN || process.env.DASH_RUNNER_TOKEN || '',
-).trim();
+// Two credentials, because the two directions are not the same power: pushing
+// state in is not the same as taking commands out and writing their outcomes. Each
+// one may be a comma separated list of `token` or `token:<expiry>`, so a token can
+// be rotated or retired without a window where nothing works. DASH_AGENT_TOKEN
+// still feeds both, so an existing deployment keeps working unchanged.
+const PUSH_TOKEN = String(process.env.DASH_PUSH_TOKEN || process.env.DASH_AGENT_TOKEN || '').trim();
+const RUNNER_TOKEN = String(process.env.DASH_RUNNER_TOKEN || process.env.DASH_AGENT_TOKEN || '').trim();
+const PUSH_TOKENS = parseTokens(PUSH_TOKEN);
+const RUNNER_TOKENS = parseTokens(RUNNER_TOKEN);
+const pushAuthed = (req) => tokenMatches(bearer(req), PUSH_TOKENS);
+const runnerAuthed = (req) => tokenMatches(bearer(req), RUNNER_TOKENS);
 const REPOS = String(process.env.DASH_REPOS || '')
   .split(',')
   .map((s) => s.trim())
@@ -555,8 +560,8 @@ const server = http.createServer(async (req, res) => {
 
   // the agent's push channel authenticates with the agent token
   if (pathname === '/api/status' && req.method === 'POST') {
-    if (!AGENT_TOKEN) return sendJson(res, 503, { error: 'agent token not set' });
-    if (bearer(req) !== AGENT_TOKEN) return sendJson(res, 401, { error: 'unauthorized' });
+    if (!PUSH_TOKENS.length) return sendJson(res, 503, { error: 'agent token not set' });
+    if (!pushAuthed(req)) return sendJson(res, 401, { error: 'unauthorized' });
     let payload;
     try {
       payload = JSON.parse(await readBody(req));
@@ -575,8 +580,8 @@ const server = http.createServer(async (req, res) => {
   // ---- open collector: any tool can post one event with a single curl
   // POST /api/ingest  { "agent": "Claude Code", "line": "Refactored the auth guard" }
   if (pathname === '/api/ingest' && req.method === 'POST') {
-    if (!AGENT_TOKEN) return sendJson(res, 503, { error: 'agent token not set' });
-    if (bearer(req) !== AGENT_TOKEN) return sendJson(res, 401, { error: 'unauthorized' });
+    if (!PUSH_TOKENS.length) return sendJson(res, 503, { error: 'agent token not set' });
+    if (!pushAuthed(req)) return sendJson(res, 401, { error: 'unauthorized' });
     let body;
     try {
       body = JSON.parse(await readBody(req));
@@ -592,7 +597,7 @@ const server = http.createServer(async (req, res) => {
 
   // the agent can ask whether its last push landed, without reading the board
   if (pathname === '/api/state' && req.method === 'GET') {
-    if (!AGENT_TOKEN || bearer(req) !== AGENT_TOKEN) {
+    if (!pushAuthed(req)) {
       return sendJson(res, 401, { error: 'agent token required' });
     }
     return sendJson(res, 200, {
@@ -610,7 +615,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(405).end();
       return;
     }
-    if (!AGENT_TOKEN || bearer(req) !== AGENT_TOKEN) {
+    if (!runnerAuthed(req)) {
       return sendJson(res, 401, { error: 'agent token required' });
     }
     if (pathname === '/api/refresh') {
@@ -777,7 +782,7 @@ else await loadState();
 server.listen(PORT, '0.0.0.0', () => {
   const bits = [
     `listening on :${PORT}`,
-    `agent ${AGENT_TOKEN ? 'enabled' : 'disabled'}`,
+    `push token ${PUSH_TOKENS.length ? 'enabled' : 'disabled'} · runner token ${RUNNER_TOKENS.length ? 'enabled' : 'disabled'}`,
     `login ${DEMO ? 'bypassed (DEMO)' : PASS_HASH && SESSION_SECRET ? 'enabled' : 'MISSING'}`,
     `repos: ${REPOS.join(', ') || 'none'}`,
   ];
