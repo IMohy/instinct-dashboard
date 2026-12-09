@@ -5,7 +5,7 @@
    and the tint of the paper grain. Layout, typography, spacing, shape and
    motion are shared by every theme and defined once in the block below, so a
    new theme is a small file: copy a palette block, change the colours, add the
-   name to THEMES in public/app.js and a label to public/i18n.js.
+   name to THEMES in src/app.ts and a label to src/i18n.ts.
 
    Shared (identical in every theme)
      type    --font-head --font-ui --font-num --t-micro --t-xs --t-sm --t-base

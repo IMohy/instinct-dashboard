@@ -48,8 +48,8 @@
   // never depends on the app bundle having loaded.
   (function () {
     var D = {
-      ar: { loginTitle: 'Instinct Dashboard', loginWrong: 'كلمة السر غلط.', loginThrottled: 'محاولات كتير، استنى شوية.', loginOffline: 'مش قادر أوصل للسيرفر.', dir: 'rtl' },
-      en: { loginTitle: 'Instinct Dashboard', loginWrong: 'Wrong password.', loginThrottled: 'Too many attempts, wait a minute.', loginOffline: 'Cannot reach the server.', dir: 'ltr' }
+      ar: { loginTitle: 'Instinct Dashboard', loginBody: 'الصفحة دي فيها شغل ومحادثات خاصة. اكتب الباسورد مرة واحدة وهتفضل داخلة على الجهاز ده.', loginLabel: 'الباسورد', loginButton: 'دخول', loginWrong: 'كلمة السر غلط.', loginThrottled: 'محاولات كتير، استنى شوية.', loginOffline: 'مش قادر أوصل للسيرفر.', dir: 'rtl' },
+      en: { loginTitle: 'Instinct Dashboard', loginBody: 'This page holds private work and conversations. Enter the password once and this device stays signed in.', loginLabel: 'Password', loginButton: 'Sign in', loginWrong: 'Wrong password.', loginThrottled: 'Too many attempts, wait a minute.', loginOffline: 'Cannot reach the server.', dir: 'ltr' }
     };
     var lang = 'ar';
     function t(k) { return (D[lang] && D[lang][k]) || D.en[k] || k; }
@@ -75,12 +75,23 @@
 (function () {
   const { t, setLang, getLang, detectLang } = window.DashI18n;
   setLang(detectLang());
-  document.title = t('loginTitle');
+
+  // The labels are in the page, not in the app bundle: fill them here or the
+  // form renders as an empty box and an empty button.
+  function paint() {
+    document.querySelectorAll('[data-i18n]').forEach((n) => {
+      const key = n.getAttribute('data-i18n');
+      const text = t(key);
+      if (text && text !== key) n.textContent = text;
+    });
+    document.title = t('loginTitle');
+  }
+  paint();
 
   document.querySelectorAll('[data-lang-switch]').forEach((btn) => {
     btn.addEventListener('click', () => {
       setLang(getLang() === 'ar' ? 'en' : 'ar');
-      document.title = t('loginTitle');
+      paint();
       document.getElementById('e').textContent = '';
     });
   });

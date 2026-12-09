@@ -81,9 +81,9 @@ Docker, same thing with the state on a volume:
 
 ```bash
 docker build -t instinct-dashboard . && docker run -p 3000:3000 -v dash:/data instinct-dashboard
+```
 
 The image ships the front end already built: run `npm run build` before `docker build`, because the image itself installs nothing and has no build stage. State lives on the mounted volume at /data (DATA_DIR), so a redeploy keeps the last payload.
-```
 
 The password and tokens are printed on first boot, so read them with
 `docker logs <container>`.
@@ -99,8 +99,11 @@ node bin/cli.js
 status, the payload schema, and what not to send. No configuration, no dashboard
 of settings.
 
-No dependencies, no build step. Node 20 or newer (it uses `fetch` and
-`AbortSignal.timeout`). Want the interface before connecting anything?
+No runtime dependencies. Node 20 or newer (it uses `fetch` and
+`AbortSignal.timeout`). The front end is built for you when the package
+installs, so there is nothing to do by hand; after you change anything in
+`src/`, rebuild it with `npm run build`. Want the interface before connecting
+anything?
 
 ```bash
 DEMO=1 PORT=3000 node server.js
@@ -247,7 +250,7 @@ See `demo/status.example.json` for a complete example.
 export DASH_STREAMS_FILE=config/streams.example.json   # map task names to stream names
 export DASH_WINDOW_HOURS=8
 python3 agent/collect_status.py                        # writes /tmp/status.json
-DASH_URL=https://your-host.example DASH_TOKEN=... node agent/push_status.mjs /tmp/status.json
+DASH_URL=https://your-host.example DASH_AGENT_TOKEN=... node agent/push_status.mjs /tmp/status.json
 ```
 
 | var | meaning |
@@ -303,10 +306,10 @@ identical in every theme. Three ship:
 
 The switcher sits in the sidebar, the choice is remembered per browser, and
 `?theme=graphite` pins one in a link. Every token lives in
-[`public/themes.css`](public/themes.css): the shared type, shape and motion block
+[`src/themes.css`](src/themes.css): the shared type, shape and motion block
 at the top, then one small block per palette. To add a theme, copy a palette
-block, change the colours, add the name to `THEMES` in `public/app.js` and a
-label to `public/i18n.js`.
+block, change the colours, add the name to `THEMES` in `src/app.ts` and a
+label to `src/i18n.ts`.
 
 Motion is transform and opacity only, with expo easing, and it stops under
 `prefers-reduced-motion`. On small screens the decorative motion is dropped
@@ -316,12 +319,15 @@ rather than shrunk, and in-flight animation is cancelled when you switch section
 
 ```
 server.js                 zero-dependency Node server: gate, static assets, push API, command queue, GitHub panel
-public/index.html         the shell: sidebar, five sections, cards
-public/login.html         the gate
-public/app.js             fetch, render, poll, animate
-public/i18n.js            Arabic and English dictionaries, plural rules, direction
-public/styles.css         layout and components; theme tokens only
-public/themes.css         every colour, type, shape and motion token, one block per palette
+index.html                the shell: sidebar, five sections, cards (the Vite entry)
+public/login.html         the gate, served as-is
+src/main.ts               boot: language, theme, mount
+src/app.ts                fetch, render, poll, animate
+src/i18n.ts               Arabic and English dictionaries, plural rules, direction
+src/styles.css            layout and components; not one colour of its own
+src/themes.css            every colour, type, shape and motion token, one block per palette
+shared/types.ts           the payload types the page and the server share
+vite.config.ts            builds the page into dist/, which the server serves
 bin/cli.js                zero-config entry: generates secrets, prints the connect command
 SETUP.md                  one paragraph to paste to an agent, then the flow it follows
 scripts/deploy-openship.mjs  one-command deploy to an OpenShip instance
