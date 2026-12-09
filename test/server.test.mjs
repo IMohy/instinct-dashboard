@@ -65,6 +65,9 @@ async function start(port, dataDir, env) {
   throw new Error(`the server on ${port} did not start`);
 }
 
+const COMMANDS_ONLY = 'test-commands-only-token';
+const NO_SCOPE = 'test-no-scope-token';
+
 before(async () => {
   fs.writeFileSync(
     path.join(DATA_DIR, 'tokens.json'),
@@ -79,6 +82,8 @@ before(async () => {
           expires_at: new Date(Date.now() + 86400000).toISOString(),
           revoked_at: null,
         },
+        { id: 'tok_commands', name: 'commands', hash: hash(COMMANDS_ONLY), scopes: ['commands'], expires_at: null, revoked_at: null },
+        { id: 'tok_none', name: 'no scope', hash: hash(NO_SCOPE), scopes: [], expires_at: null, revoked_at: null },
         {
           id: 'tok_expired',
           name: 'expired',
@@ -144,6 +149,25 @@ test('a push token pushes status but cannot drain the queue', async () => {
     headers: { authorization: `Bearer ${WITH_COMMANDS}` },
   });
   assert.equal(allowed.status, 200);
+});
+
+test('/api/state answers either scope, because the runner asks the same question', async () => {
+  const withPush = await fetch(`${BASE}/api/state`, { headers: { authorization: `Bearer ${PUSH_ONLY}` } });
+  assert.equal(withPush.status, 200);
+
+  const withCommands = await fetch(`${BASE}/api/state`, {
+    headers: { authorization: `Bearer ${COMMANDS_ONLY}` },
+  });
+  assert.equal(
+    withCommands.status,
+    200,
+    'a commands-only token must be able to confirm a refresh re-read the panel',
+  );
+  const body = await withCommands.json();
+  assert.deepEqual(Object.keys(body).sort(), ['generated_at', 'received_at'], 'and it gets nothing else');
+
+  const withNeither = await fetch(`${BASE}/api/state`, { headers: { authorization: `Bearer ${NO_SCOPE}` } });
+  assert.equal(withNeither.status, 403, 'a token with neither scope is still refused');
 });
 
 test('an expired or unknown token is refused', async () => {

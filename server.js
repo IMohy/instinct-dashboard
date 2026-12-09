@@ -513,22 +513,52 @@ function sendJson(res, code, obj) {
   res.end(body);
 }
 
+// A body over the limit used to destroy the socket, so the 413 the routes
+// already had could never be sent: the caller saw a reset instead of an answer.
+// Now the buffer stops growing, the rest of the body is read and thrown away,
+// and the caller gets a real 413. A caller that keeps streaming past four times
+// the limit is still cut off, so no body can hold a connection open.
+const MAX_BODY_DRAIN = MAX_BODY * 4;
+
 function readBody(req) {
   return new Promise((resolve, reject) => {
     let size = 0;
+    let over = false;
     const chunks = [];
     req.on('data', (chunk) => {
       size += chunk.length;
+      if (over) {
+        if (size > MAX_BODY_DRAIN) req.destroy();
+        return;
+      }
       if (size > MAX_BODY) {
-        reject(new Error('body too large'));
-        req.destroy();
+        over = true;
+        chunks.length = 0;
+        const err = new Error('body too large');
+        err.tooLarge = true;
+        reject(err);
         return;
       }
       chunks.push(chunk);
     });
-    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
-    req.on('error', reject);
+    req.on('end', () => {
+      if (!over) resolve(Buffer.concat(chunks).toString('utf8'));
+    });
+    req.on('error', (err) => {
+      if (!over) reject(err);
+    });
   });
+}
+
+// Every route that reads a body answers the same way: 413 when it was too big,
+// 400 when it was not JSON. The connection closes after a 413 so the rest of a
+// half-read body cannot be mistaken for the start of the next request.
+function sendBodyError(res, err) {
+  if (err && err.tooLarge) {
+    res.setHeader('connection', 'close');
+    return sendJson(res, 413, { error: 'body too large, the limit is 1 MB' });
+  }
+  return sendJson(res, 400, { error: 'invalid json' });
 }
 
 function bearer(req) {
@@ -613,6 +643,19 @@ async function authAgent(req) {
     return { status: 401, error: 'agent token expired' };
   }
   return { token: match };
+}
+
+// Same answer for a read either scope may make.
+function agentDeniedAny(res, auth, scopes) {
+  if (!auth.token) {
+    sendJson(res, auth.status || 401, { error: auth.error || 'agent token required' });
+    return true;
+  }
+  if (!scopes.some((scope) => auth.token.scopes.includes(scope))) {
+    sendJson(res, 403, { error: `this token has neither the ${scopes.join(' nor the ')} scope` });
+    return true;
+  }
+  return false;
 }
 
 // Answers 401/403 and returns true when the request must stop here.
@@ -806,6 +849,48 @@ function sanitizePayload(payload) {
   return payload;
 }
 
+/* ---------- payload caps ---------- */
+// The only limit on a push used to be the 1 MB body, so one token could hand the
+// board seven thousand streams and make the page crawl for its owner. These caps
+// sit far above a real board and far below the point where the page struggles.
+const MAX_STREAMS = 200;
+const MAX_TODOS = 500;
+const MAX_ACTIVITY = 500;
+const MAX_AGENTS = 100;
+const MAX_ARRAY_ITEMS = 500;
+const MAX_PAYLOAD_BYTES = 256 * 1024;
+
+function payloadProblems(payload) {
+  const problems = [];
+  const named = { streams: MAX_STREAMS, todos: MAX_TODOS, activity: MAX_ACTIVITY, agents: MAX_AGENTS };
+  for (const [key, max] of Object.entries(named)) {
+    const value = payload[key];
+    if (Array.isArray(value) && value.length > max) {
+      problems.push(`${key} carries ${value.length} items, the cap is ${max}`);
+    }
+  }
+  // anything else that is a list obeys one cap, so a nested field cannot get
+  // around the named ones: usage.streams, morning.agents, a stream's updates
+  const walk = (node, where, depth) => {
+    if (depth > 6 || node === null || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      if (node.length > MAX_ARRAY_ITEMS) {
+        problems.push(`${where || 'the payload'} carries ${node.length} items, the cap is ${MAX_ARRAY_ITEMS}`);
+      }
+      for (let i = 0; i < node.length && i < 5; i += 1) walk(node[i], `${where}[${i}]`, depth + 1);
+      return;
+    }
+    for (const key of Object.keys(node)) {
+      if (depth === 0 && Object.prototype.hasOwnProperty.call(named, key)) continue;
+      walk(node[key], where ? `${where}.${key}` : key, depth + 1);
+    }
+  };
+  walk(payload, '', 0);
+  const bytes = Buffer.byteLength(JSON.stringify(payload));
+  if (bytes > MAX_PAYLOAD_BYTES) problems.push(`the payload is ${bytes} bytes, the cap is ${MAX_PAYLOAD_BYTES}`);
+  return { problems, bytes };
+}
+
 /* ---------- server ---------- */
 
 // Nothing a caller sends may end the process. Two one-request crashes lived in
@@ -926,10 +1011,24 @@ async function handle(req, res) {
     try {
       payload = JSON.parse(await readBody(req));
     } catch (err) {
-      return sendJson(res, err.message === 'body too large' ? 413 : 400, { error: err.message });
+      return sendBodyError(res, err);
     }
     if (!payload || typeof payload !== 'object' || !payload.generated_at) {
       return sendJson(res, 422, { error: 'payload needs generated_at' });
+    }
+    const { problems, bytes } = payloadProblems(payload);
+    if (problems.length) {
+      return sendJson(res, 413, { error: 'payload too large', detail: problems.slice(0, 3) });
+    }
+    // A board already holding an oversized payload (written before these caps)
+    // can still be replaced by a smaller one, so the owner can recover without a
+    // shell; anything the same size or bigger is refused rather than stored.
+    const storedBytes = state.payload ? Buffer.byteLength(JSON.stringify(state.payload)) : 0;
+    if (storedBytes > MAX_PAYLOAD_BYTES && bytes >= storedBytes) {
+      return sendJson(res, 413, {
+        error: 'the board already holds a payload over the cap; this push is not smaller than it',
+        detail: [`stored ${storedBytes} bytes, this push ${bytes} bytes`],
+      });
     }
     state = { payload: sanitizePayload(payload), received_at: new Date().toISOString() };
     await saveState();
@@ -945,7 +1044,7 @@ async function handle(req, res) {
     try {
       body = JSON.parse(await readBody(req));
     } catch (err) {
-      return sendJson(res, err.message === 'body too large' ? 413 : 400, { error: err.message });
+      return sendBodyError(res, err);
     }
     const event = normalizeIngest(body);
     if (event.error) return sendJson(res, 422, { error: event.error });
@@ -954,9 +1053,13 @@ async function handle(req, res) {
     return sendJson(res, 200, { ok: true, event });
   }
 
-  // the agent can ask whether its last push landed, without reading the board
+  // The agent can ask whether its last push landed without reading the board.
+  // Either scope may ask. The runner asks the same question around REFRESH_CMD
+  // to confirm the panel re-read, and a refresh command that cannot confirm
+  // itself is a worse trade than a read that reveals two timestamps and nothing
+  // else: no payload, no command, no repo, no token.
   if (pathname === '/api/state' && req.method === 'GET') {
-    if (agentDenied(res, await authAgent(req), 'push')) return;
+    if (agentDeniedAny(res, await authAgent(req), ['push', 'commands'])) return;
     return sendJson(res, 200, {
       generated_at: state.payload ? state.payload.generated_at || null : null,
       received_at: state.received_at || null,
