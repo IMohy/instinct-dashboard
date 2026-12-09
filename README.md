@@ -339,7 +339,7 @@ vite.config.ts            builds the page into dist/, which the server serves
 bin/cli.js                zero-config entry: generates secrets, prints the connect command
 SETUP.md                  one paragraph to paste to an agent, then the flow it follows
 scripts/deploy-openship.mjs  one-command deploy to an OpenShip instance
-Dockerfile                node:22-alpine, state on a volume
+Dockerfile                node:20-alpine, state on a volume
 agent/collect_status.py   builds a payload from Instinct's record
 agent/push_status.mjs     posts a payload to /api/status
 agent/run_commands.mjs    drains the command queue
