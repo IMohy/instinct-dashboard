@@ -632,6 +632,9 @@ button { font: inherit; color: inherit; }
 .pill.needs_confirmation { color: var(--waiting); border-color: color-mix(in srgb, var(--waiting) 50%, transparent); }
 .pill.failed, .pill.refused { color: var(--stopped); border-color: color-mix(in srgb, var(--stopped) 45%, transparent); }
 
+/* a pill lives in its own cell: clip it rather than let it run into the next column */
+.tbl td .pill { max-width: 100%; overflow: hidden; }
+
 .chip {
   font-family: var(--font-num);
   font-size: var(--t-micro);

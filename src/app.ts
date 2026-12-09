@@ -368,10 +368,10 @@ const COLS_TODOS: ColSpec[] = [
 
 const COLS_QUEUE: ColSpec[] = [
   { w: 'auto', k: 'col.command' },
-  { w: '136px', k: 'col.state' },
+  { w: '168px', k: 'col.state' },
   { w: '96px', k: 'col.queued', end: true, hideSm: true },
-  { w: '26%', k: 'col.outcome', hideSm: true },
-  { w: '104px', k: 'col.action', cls: 'c-act' },
+  { w: '24%', k: 'col.outcome', hideSm: true },
+  { w: '140px', k: 'col.action', cls: 'c-act' },
 ];
 
 const COLS_STATES: ColSpec[] = [

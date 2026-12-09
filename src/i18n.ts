@@ -304,7 +304,7 @@ const DICT: Record<Lang, Dict> = {
     agentOwner: 'agent',
     sentToAgent: 'handed to the agent',
     cmd: {
-      needs_confirmation: 'needs your confirmation',
+      needs_confirmation: 'confirm first',
       received: 'received',
       running: 'running',
       done: 'done',

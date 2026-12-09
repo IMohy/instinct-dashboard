@@ -19,6 +19,14 @@ Every image below is the page running on the demo payload that ships in `demo/` 
 | --- | --- |
 | ![Activity in English](docs/shot-1440-en-activity.png) | ![Activity in Arabic](docs/shot-1440-ar-activity.png) |
 
+| Commands, English | Commands, Arabic |
+| --- | --- |
+| ![Commands in English](docs/shot-1440-en-commands.png) | ![Commands in Arabic](docs/shot-1440-ar-commands.png) |
+
+| Login, English | Login, Arabic |
+| --- | --- |
+| ![Login page in English](docs/shot-1440-en-login.png) | ![Login page in Arabic](docs/shot-1440-ar-login.png) |
+
 **Phone, 390 wide**
 
 | Overview, English | Overview, Arabic | Work streams, English | Todos, Arabic |

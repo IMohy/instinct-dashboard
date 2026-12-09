@@ -1,0 +1,46 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Build the page
+        run: npm run build
+
+      - name: The build has to produce something the server can serve
+        run: |
+          test -f dist/index.html
+          test -f dist/login.html
+          test -f dist/styles.css
+          test -f dist/themes.css
+          ls -la dist dist/assets
+
+      - name: The server has to boot and answer on /healthz
+        run: |
+          DEMO=1 PORT=3111 node server.js &
+          for i in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:3111/healthz; then ok=1; break; fi
+            sleep 0.5
+          done
+          test "${ok:-0}" = "1"
+          curl -fsS -o /dev/null http://127.0.0.1:3111/login
+          curl -fsS -o /dev/null http://127.0.0.1:3111/styles.css
+          curl -fsS -o /dev/null http://127.0.0.1:3111/themes.css
