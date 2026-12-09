@@ -161,7 +161,7 @@ function normalizeIngest(body) {
 
 async function loadState() {
   try {
-    const raw = await readFile(DATA_FILE, 'utf8');
+    const raw = await readPrivate(DATA_FILE);
     const parsed = JSON.parse(raw);
     state = {
       payload: parsed.payload || null,
@@ -176,7 +176,7 @@ async function loadState() {
 
 async function loadStore() {
   try {
-    const raw = await readFile(COMMANDS_FILE, 'utf8');
+    const raw = await readPrivate(COMMANDS_FILE);
     const parsed = JSON.parse(raw);
     store = {
       commands: Array.isArray(parsed.commands) ? parsed.commands : [],
@@ -199,6 +199,29 @@ async function loadStore() {
 // now the session records, so the files are private to the account that runs the
 // server: 0700 for the directory, 0600 for the files. An existing file keeps the
 // mode it was created with, so the mode is set again after every write.
+// A file that is only ever read never gets the mode its first write would set, and
+// a directory that already existed is not re-created with 0700. Both are corrected
+// on open, so an install that predates this change is fixed too, not only a new one.
+async function readPrivate(file) {
+  const raw = await readFile(file, 'utf8');
+  await chmod(file, 0o600).catch(() => {});
+  return raw;
+}
+
+async function hardenPaths() {
+  try {
+    await mkdir(DATA_DIR, { recursive: true, mode: 0o700 });
+    await chmod(DATA_DIR, 0o700);
+  } catch (err) {
+    console.error('[dashboard] could not tighten the data directory:', err.message);
+  }
+  for (const file of [DATA_FILE, COMMANDS_FILE, SESSIONS_FILE, TOKENS_FILE]) {
+    await chmod(file, 0o600).catch((err) => {
+      if (err.code !== 'ENOENT') console.error('[dashboard] could not tighten %s:', path.basename(file), err.message);
+    });
+  }
+}
+
 async function writePrivate(file, obj) {
   const body = JSON.stringify(obj);
   try {
@@ -293,7 +316,7 @@ function pruneSessions() {
 
 async function loadSessions() {
   try {
-    const parsed = JSON.parse(await readFile(SESSIONS_FILE, 'utf8'));
+    const parsed = JSON.parse(await readPrivate(SESSIONS_FILE));
     sessions = new Map(Object.entries(parsed.sessions || {}));
     const dropped = pruneSessions();
     console.log(
@@ -516,7 +539,7 @@ async function agentTokens() {
     const tokens = [];
     if (mtime) {
       try {
-        const parsed = JSON.parse(await readFile(TOKENS_FILE, 'utf8'));
+        const parsed = JSON.parse(await readPrivate(TOKENS_FILE));
         for (const token of parsed.tokens || []) {
           if (!token || typeof token.hash !== 'string' || !token.hash) continue;
           tokens.push({
@@ -1078,6 +1101,7 @@ const server = http.createServer(async (req, res) => {
   return serveStatic(req, res, pathname);
 });
 
+await hardenPaths();
 await loadStore();
 await loadSessions();
 if (DEMO) await loadDemo();
