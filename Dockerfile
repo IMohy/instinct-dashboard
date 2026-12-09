@@ -14,5 +14,10 @@ COPY config ./config
 COPY demo ./demo
 COPY public ./public
 COPY dist ./dist
+# The app only ever writes inside DATA_DIR, so it has no reason to run as root.
+# Anything that gets code execution in this container should not land as uid 0
+# beside the volume that holds the board's own state.
+RUN mkdir -p /data && chown node:node /data
+USER node
 EXPOSE 3000
 CMD ["node", "server.js"]
