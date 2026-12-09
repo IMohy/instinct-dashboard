@@ -4,6 +4,8 @@ import { existsSync } from 'node:fs';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { applySecurityHeaders, cspFor, inlineScriptHashes } from './lib/headers.js';
+import { demoAllowed } from './lib/access.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // The Vite build lands in dist/. A source checkout without a build still works
@@ -32,6 +34,9 @@ const GH_TOKEN = String(process.env.GITHUB_TOKEN || '').trim();
 // DEMO=1 serves the bundled example payload with no login, so anyone can see the
 // interface before wiring a collector. Never leave it on for a real deployment.
 const DEMO = /^(1|true|yes)$/i.test(String(process.env.DEMO || '').trim());
+// Serving demo mode to the network has to be said out loud, because one inherited
+// env var should not be able to hand the board to whoever can reach the port.
+const DEMO_PUBLIC = /^(1|true|yes)$/i.test(String(process.env.DEMO_PUBLIC || '').trim());
 const DEMO_FILE = path.join(__dirname, 'demo', 'status.example.json');
 
 const COMMANDS_FILE = path.join(DATA_DIR, 'commands.json');
@@ -444,8 +449,12 @@ async function serveStatic(req, res, pathname) {
   }
   try {
     const body = await readFile(filePath);
+    const type = MIME[path.extname(filePath)] || 'application/octet-stream';
+    if (type.startsWith('text/html')) {
+      res.setHeader('content-security-policy', cspFor(inlineScriptHashes(body.toString('utf8'))));
+    }
     res.writeHead(200, {
-      'content-type': MIME[path.extname(filePath)] || 'application/octet-stream',
+      'content-type': type,
       'cache-control': pathname === '/' ? 'no-store' : 'private, max-age=60',
       'content-length': body.length,
     });
@@ -497,6 +506,12 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const pathname = url.pathname;
   const authed = sessionValid(cookies(req)[COOKIE]);
+  const demo = demoAllowed({
+    demo: DEMO,
+    demoPublic: DEMO_PUBLIC,
+    localAddress: req.socket.localAddress,
+  });
+  applySecurityHeaders(res, { secure: isSecure(req) });
 
   if (pathname === '/healthz') return sendJson(res, 200, { ok: true });
 
@@ -661,8 +676,8 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, { ok: true, paused: store.paused });
   }
 
-  // everything below needs a session (unless DEMO mode is on)
-  if (!authed && !DEMO) {
+  // everything below needs a session (unless demo mode is serving this machine)
+  if (!authed && !demo) {
     if (pathname.startsWith('/api/')) return sendJson(res, 401, { error: 'sign in first' });
     if (pathname === '/login') return serveStatic(req, res, '/login.html');
     return redirect(res, '/login');
@@ -756,7 +771,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (pathname === '/api/github') {
-    if (DEMO) return sendJson(res, 200, await demoGithub());
+    if (demo) return sendJson(res, 200, await demoGithub());
     try {
       return sendJson(res, 200, await githubData());
     } catch (err) {
@@ -774,11 +789,18 @@ const server = http.createServer(async (req, res) => {
 await loadStore();
 if (DEMO) await loadDemo();
 else await loadState();
+if (DEMO) {
+  console.warn(
+    DEMO_PUBLIC
+      ? '[dashboard] DEMO + DEMO_PUBLIC: serving the example board with NO LOGIN to anyone who can reach this port'
+      : '[dashboard] DEMO is on, but only this machine is served; set DEMO_PUBLIC=1 to serve it publicly',
+  );
+}
 server.listen(PORT, '0.0.0.0', () => {
   const bits = [
     `listening on :${PORT}`,
     `agent ${AGENT_TOKEN ? 'enabled' : 'disabled'}`,
-    `login ${DEMO ? 'bypassed (DEMO)' : PASS_HASH && SESSION_SECRET ? 'enabled' : 'MISSING'}`,
+    `login ${DEMO ? (DEMO_PUBLIC ? 'BYPASSED (DEMO_PUBLIC)' : 'bypassed on this machine only (DEMO)') : PASS_HASH && SESSION_SECRET ? 'enabled' : 'MISSING'}`,
     `repos: ${REPOS.join(', ') || 'none'}`,
   ];
   console.log(`[dashboard] ${bits.join(' · ')}`);
