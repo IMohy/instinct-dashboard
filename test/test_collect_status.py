@@ -48,12 +48,13 @@ class UsageTests(unittest.TestCase):
     RULES = [(("autonomous build",), "sprout-build", "Sprout build")]
 
     def test_usage_comes_from_task_cost(self):
+        # cost_today_pct is already a percent: 0.08 is 0.08 percent, not 8 percent
         tasks = [{"name": "sprout autonomous build", "cost_today_pct": 0.08}]
         usage = cs.usage_from_tasks(tasks, self.RULES)
         self.assertIsNotNone(usage)
-        self.assertEqual(usage["percent_used_today"], 8)
-        self.assertEqual(usage["percent_remaining"], 92)
-        self.assertEqual(usage["streams"], [{"name": "Sprout build", "percent_used": 8.0}])
+        self.assertEqual(usage["percent_used_today"], 0.08)
+        self.assertEqual(usage["percent_remaining"], 99.92)
+        self.assertEqual(usage["streams"], [{"name": "Sprout build", "percent_used": 0.08}])
         self.assertIn("read_at", usage)
         self.assertIn("window_ends_at", usage)
 
@@ -63,18 +64,27 @@ class UsageTests(unittest.TestCase):
             {"name": "platform thing", "cost_today_pct": 0.5},
         ]
         usage = cs.usage_from_tasks(tasks, self.RULES)
-        self.assertEqual(usage["percent_used_today"], 58)
-        self.assertEqual(usage["percent_remaining"], 42)
-        self.assertEqual([row["percent_used"] for row in usage["streams"]], [50.0, 8.0])
+        self.assertEqual(usage["percent_used_today"], 0.58)
+        self.assertEqual(usage["percent_remaining"], 99.42)
+        self.assertEqual([row["percent_used"] for row in usage["streams"]], [0.5, 0.08])
+
+    def test_percent_rows_are_not_multiplied_by_100(self):
+        # issue #30: rows of 0.5 and 1.5 percent are 2 percent used, not 100
+        tasks = [{"name": "a", "cost_today_pct": 0.5}, {"name": "b", "cost_today_pct": 1.5}]
+        usage = cs.usage_from_tasks(tasks, self.RULES)
+        self.assertEqual(usage["percent_used_today"], 2)
+        self.assertEqual(usage["percent_remaining"], 98)
+        self.assertEqual([row["percent_used"] for row in usage["streams"]], [1.5, 0.5])
 
     def test_no_cost_means_no_usage_block(self):
         self.assertIsNone(cs.usage_from_tasks([{"name": "x", "cost_today_pct": 0}], self.RULES))
 
     def test_usage_is_capped_at_100(self):
-        tasks = [{"name": "a", "cost_today_pct": 0.9}, {"name": "b", "cost_today_pct": 0.9}]
+        tasks = [{"name": "a", "cost_today_pct": 60}, {"name": "b", "cost_today_pct": 60}]
         usage = cs.usage_from_tasks(tasks, self.RULES)
         self.assertEqual(usage["percent_used_today"], 100)
         self.assertEqual(usage["percent_remaining"], 0)
+        self.assertEqual([row["percent_used"] for row in usage["streams"]], [60, 60])
 
 
 class SummaryTests(unittest.TestCase):
