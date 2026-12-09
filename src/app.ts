@@ -104,6 +104,18 @@ function esc(value: unknown): string {
   return String(value ?? '').replace(/[&<>"']/g, (c) => ENTITIES[c] ?? c);
 }
 
+// esc() escapes entities, not protocols: a javascript: URL would survive it and
+// run when the chip is clicked. The server drops those on the way in; the page
+// does not rely on that alone.
+function safeHref(raw: unknown): string | null {
+  try {
+    const url = new URL(String(raw ?? ''));
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
 /* ---------- motion bookkeeping ----------
    Only transform and opacity animate, and anything still in flight when the
    section changes is cancelled so nothing keeps ticking off screen. */
@@ -755,7 +767,12 @@ const GROUPS = ['working', 'waiting', 'quiet', 'stopped'];
 function streamRow(s: Stream): string {
   const paused = Boolean(view.paused[s.slug]);
   const links = (s.links || []).slice(0, 2)
-    .map((l) => `<a class="chip" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.label)}</a>`)
+    .map((l) => {
+      const href = safeHref(l.url);
+      return href
+        ? `<a class="chip" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(l.label)}</a>`
+        : '';
+    })
     .join('');
   const summary = s.summary || s.note || '';
   const changed = view.lastStates[s.slug] && view.lastStates[s.slug] !== s.state;

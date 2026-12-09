@@ -60,6 +60,9 @@ let state = { payload: null, received_at: null, ingest: [] };
 const MAX_INGEST = 200;
 let store = { commands: [], paused: {} };
 const loginFails = new Map(); // ip -> { count, until }
+// Every address shares this one, so rotating the key you are counted under buys
+// nothing: the lockout is about the password, not about the caller's identity.
+let loginFailTotal = { count: 0, until: 0 };
 const commandRate = new Map(); // ip -> [timestamps]
 
 let demoDelta = 0;
@@ -285,24 +288,47 @@ function isSecure(req) {
   );
 }
 
+// The proxy in front of this app appends the peer it actually saw, so the entry
+// worth trusting is counted from the end of X-Forwarded-For. The first entry is
+// whatever the caller decided to send, and using it handed every attempt its own
+// counter: a fresh X-Forwarded-For per request and the lockout never fired.
+const TRUSTED_PROXY_HOPS = Math.max(1, Number(process.env.TRUSTED_PROXY_HOPS || 1) || 1);
+
 function clientIp(req) {
-  const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
-  return fwd || req.socket.remoteAddress || 'unknown';
+  const chain = String(req.headers['x-forwarded-for'] || '')
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (chain.length) {
+    return chain[Math.max(0, chain.length - TRUSTED_PROXY_HOPS)] || req.socket.remoteAddress || 'unknown';
+  }
+  return req.socket.remoteAddress || 'unknown';
 }
+
+const LOGIN_MAX_FAILS = 6;
+const LOGIN_LOCK_MS = 15 * 60 * 1000;
+const LOGIN_GLOBAL_MAX = 30;
+const LOGIN_FAIL_DELAY_MS = 250;
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function throttled(ip) {
   const entry = loginFails.get(ip);
-  return Boolean(entry && entry.until > Date.now());
+  if (entry && entry.until > Date.now()) return true;
+  return loginFailTotal.until > Date.now();
 }
 
 function noteFailure(ip) {
   const entry = loginFails.get(ip) || { count: 0, until: 0 };
   entry.count += 1;
-  if (entry.count >= 6) {
-    entry.until = Date.now() + 15 * 60 * 1000;
+  if (entry.count >= LOGIN_MAX_FAILS) {
+    entry.until = Date.now() + LOGIN_LOCK_MS;
     entry.count = 0;
   }
   loginFails.set(ip, entry);
+  loginFailTotal.count += 1;
+  if (loginFailTotal.count >= LOGIN_GLOBAL_MAX) {
+    loginFailTotal = { count: 0, until: Date.now() + LOGIN_LOCK_MS };
+  }
 }
 
 /* ---------- helpers ---------- */
@@ -434,6 +460,37 @@ function redirect(res, location, headers = {}) {
   res.end();
 }
 
+// The page puts a stream's links straight into an href, so a payload must not be
+// able to decide what scheme that is. esc() escapes entities, not protocols, so
+// a javascript: or data: URL survived to the click. Only http(s) gets through
+// here, and an optional host allow-list narrows it further.
+const LINK_HOSTS = String(process.env.DASH_LINK_HOSTS || '')
+  .split(',')
+  .map((host) => host.trim().toLowerCase())
+  .filter(Boolean);
+
+function safeLink(link) {
+  if (!link || typeof link !== 'object') return null;
+  let url;
+  try {
+    url = new URL(String(link.url || ''));
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+  if (LINK_HOSTS.length && !LINK_HOSTS.includes(url.hostname.toLowerCase())) return null;
+  return { label: String(link.label || url.hostname).slice(0, 60), url: url.toString() };
+}
+
+function sanitizePayload(payload) {
+  if (!payload || !Array.isArray(payload.streams)) return payload;
+  payload.streams = payload.streams.map((stream) => {
+    if (!stream || typeof stream !== 'object' || !Array.isArray(stream.links)) return stream;
+    return { ...stream, links: stream.links.map(safeLink).filter(Boolean).slice(0, 2) };
+  });
+  return payload;
+}
+
 /* ---------- server ---------- */
 
 const server = http.createServer(async (req, res) => {
@@ -466,6 +523,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (!body || typeof body.password !== 'string' || !verifyPassword(body.password)) {
       noteFailure(ip);
+      await sleep(LOGIN_FAIL_DELAY_MS);
       return sendJson(res, 401, { error: 'wrong password' });
     }
     loginFails.delete(ip);
@@ -508,7 +566,7 @@ const server = http.createServer(async (req, res) => {
     if (!payload || typeof payload !== 'object' || !payload.generated_at) {
       return sendJson(res, 422, { error: 'payload needs generated_at' });
     }
-    state = { payload, received_at: new Date().toISOString() };
+    state = { payload: sanitizePayload(payload), received_at: new Date().toISOString() };
     await saveState();
     console.log('[dashboard] status pushed, generated_at =', payload.generated_at);
     return sendJson(res, 200, { ok: true, received_at: state.received_at });
