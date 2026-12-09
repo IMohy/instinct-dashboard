@@ -158,8 +158,20 @@ function initialTheme(): ThemeName {
 
 /* ---------- data ---------- */
 
+// The server sets a readable cookie at sign-in and refuses any state change that
+// does not echo it back in a header, so a sibling host on this domain cannot post
+// as the signed-in operator.
+function csrfToken(): string {
+  const match = document.cookie.match(/(?:^|;\s*)dash_csrf=([^;]+)/);
+  return match ? decodeURIComponent(match[1]) : '';
+}
+
 async function getJson<T>(url: string, options?: RequestInit): Promise<T> {
-  const res = await fetch(url, { cache: 'no-store', ...options });
+  const method = (options?.method ?? 'GET').toUpperCase();
+  const headers = method === 'GET' || method === 'HEAD'
+    ? options?.headers
+    : { ...(options?.headers as Record<string, string> | undefined), 'x-csrf-token': csrfToken() };
+  const res = await fetch(url, { cache: 'no-store', ...options, headers });
   if (res.status === 401) {
     location.replace('/login');
     throw new Error('signed out');
@@ -1403,6 +1415,20 @@ window.addEventListener('hashchange', () => showSection(sectionFromHash()));
 
 const refreshBtn = el('refresh-btn');
 if (refreshBtn) refreshBtn.addEventListener('click', startRefresh);
+
+// Sign-out is a POST that carries the CSRF token, so a link on another page cannot
+// end the session with an <img>.
+const signoutBtn = el('signout');
+if (signoutBtn) {
+  signoutBtn.addEventListener('click', async () => {
+    try {
+      await fetch('/api/logout', { method: 'POST', headers: { 'x-csrf-token': csrfToken() } });
+    } catch {
+      /* the redirect below still leaves this page */
+    }
+    location.replace('/login');
+  });
+}
 
 const form = el('command-form');
 if (form) {

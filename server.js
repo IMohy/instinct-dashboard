@@ -4,6 +4,18 @@ import { existsSync } from 'node:fs';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  CSRF_COOKIE,
+  SESSION_COOKIES,
+  SESSION_TTL_SECONDS,
+  csrfFor,
+  csrfOk,
+  newSessionId,
+  sameOrigin,
+  sessionCookieName,
+  sessionLive,
+  signSession,
+} from './lib/sessions.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // The Vite build lands in dist/. A source checkout without a build still works
@@ -52,11 +64,13 @@ const DESTRUCTIVE_RE = new RegExp(
   'i',
 );
 
-const COOKIE = 'dash_session';
-const SESSION_TTL = 30 * 24 * 3600; // seconds
+const SESSION_TTL = SESSION_TTL_SECONDS; // seconds
+const SESSIONS_FILE = path.join(DATA_DIR, 'sessions.json');
 const MAX_BODY = 1024 * 1024;
 
 let state = { payload: null, received_at: null, ingest: [] };
+let sessions = {}; // id -> { created_at, last_seen }
+let lastSessionSave = 0;
 const MAX_INGEST = 200;
 let store = { commands: [], paused: {} };
 const loginFails = new Map(); // ip -> { count, until }
@@ -161,6 +175,30 @@ async function loadState() {
   }
 }
 
+async function loadSessions() {
+  try {
+    const raw = await readFile(SESSIONS_FILE, 'utf8');
+    const parsed = JSON.parse(raw);
+    sessions = {};
+    for (const [id, session] of Object.entries(parsed && typeof parsed === 'object' ? parsed : {})) {
+      if (sessionLive(session)) sessions[id] = session;
+    }
+    console.log('[dashboard] loaded %d live sessions', Object.keys(sessions).length);
+  } catch (err) {
+    if (err.code !== 'ENOENT') console.error('[dashboard] could not read sessions:', err.message);
+  }
+}
+
+async function saveSessions() {
+  try {
+    await mkdir(DATA_DIR, { recursive: true, mode: 0o700 });
+    await writeFile(SESSIONS_FILE, JSON.stringify(sessions), { encoding: 'utf8', mode: 0o600 });
+    lastSessionSave = Date.now();
+  } catch (err) {
+    console.error('[dashboard] could not persist sessions:', err.message);
+  }
+}
+
 async function loadStore() {
   try {
     const raw = await readFile(COMMANDS_FILE, 'utf8');
@@ -252,23 +290,50 @@ function sign(value) {
   return crypto.createHmac('sha256', SESSION_SECRET).update(value).digest('base64url');
 }
 
-function issueSession() {
-  const exp = Math.floor(Date.now() / 1000) + SESSION_TTL;
-  const payload = String(exp);
-  return `${payload}.${sign(payload)}`;
+// A session is a random id the server keeps a record of, so it can be revoked and
+// listed. The cookie carries the id and a MAC over it, so nothing about the
+// session is readable from the cookie and nothing can be forged into it.
+async function issueSession() {
+  const id = newSessionId();
+  const now = Date.now();
+  sessions[id] = { created_at: now, last_seen: now };
+  await saveSessions();
+  return id;
 }
 
-function sessionValid(token) {
-  if (!token || !SESSION_SECRET) return false;
+function sessionFrom(token) {
+  if (!token || !SESSION_SECRET) return null;
   const idx = token.lastIndexOf('.');
-  if (idx < 1) return false;
-  const payload = token.slice(0, idx);
+  if (idx < 1) return null;
+  const id = token.slice(0, idx);
   const mac = token.slice(idx + 1);
-  const expected = sign(payload);
-  if (mac.length !== expected.length) return false;
-  if (!crypto.timingSafeEqual(Buffer.from(mac), Buffer.from(expected))) return false;
-  const exp = Number(payload);
-  return Number.isFinite(exp) && exp > Math.floor(Date.now() / 1000);
+  const expected = signSession(SESSION_SECRET, id);
+  if (mac.length !== expected.length) return null;
+  if (!crypto.timingSafeEqual(Buffer.from(mac), Buffer.from(expected))) return null;
+  const session = sessions[id];
+  if (!sessionLive(session)) {
+    if (session) delete sessions[id];
+    return null;
+  }
+  return { id, session };
+}
+
+function sessionToken(req) {
+  const jar = cookies(req);
+  for (const name of SESSION_COOKIES) if (jar[name]) return jar[name];
+  return '';
+}
+
+function sessionCookie(secure, value, maxAge) {
+  const bits = [`${sessionCookieName(secure)}=${value}`, 'Path=/', 'HttpOnly', 'SameSite=Lax', `Max-Age=${maxAge}`];
+  if (secure) bits.push('Secure');
+  return bits.join('; ');
+}
+
+function csrfCookie(secure, value, maxAge) {
+  const bits = [`${CSRF_COOKIE}=${value}`, 'Path=/', 'SameSite=Lax', `Max-Age=${maxAge}`];
+  if (secure) bits.push('Secure');
+  return bits.join('; ');
 }
 
 function cookies(req) {
@@ -496,7 +561,13 @@ function sanitizePayload(payload) {
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const pathname = url.pathname;
-  const authed = sessionValid(cookies(req)[COOKIE]);
+  const session = sessionFrom(sessionToken(req));
+  const authed = Boolean(session);
+  if (session) {
+    // sliding renewal: a session that keeps being used does not expire mid-task
+    session.session.last_seen = Date.now();
+    if (Date.now() - lastSessionSave > 60_000) saveSessions();
+  }
 
   if (pathname === '/healthz') return sendJson(res, 200, { ok: true });
 
@@ -527,27 +598,15 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 401, { error: 'wrong password' });
     }
     loginFails.delete(ip);
-    const cookie = [
-      `${COOKIE}=${issueSession()}`,
-      'Path=/',
-      'HttpOnly',
-      'SameSite=Lax',
-      `Max-Age=${SESSION_TTL}`,
-    ];
-    if (isSecure(req)) cookie.push('Secure');
+    const id = await issueSession();
+    const secure = isSecure(req);
     res.writeHead(200, {
       'content-type': 'application/json; charset=utf-8',
       'cache-control': 'no-store',
-      'set-cookie': cookie.join('; '),
-    });
-    res.end(JSON.stringify({ ok: true }));
-    return;
-  }
-
-  if (pathname === '/api/logout') {
-    res.writeHead(200, {
-      'content-type': 'application/json; charset=utf-8',
-      'set-cookie': `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`,
+      'set-cookie': [
+        sessionCookie(secure, `${id}.${signSession(SESSION_SECRET, id)}`, SESSION_TTL),
+        csrfCookie(secure, csrfFor(SESSION_SECRET, id), SESSION_TTL),
+      ],
     });
     res.end(JSON.stringify({ ok: true }));
     return;
@@ -671,6 +730,39 @@ const server = http.createServer(async (req, res) => {
   // signed in already, or DEMO where there is no login: never leave /login as a 404
   if (pathname === '/login') return redirect(res, '/');
 
+  // A state change has to come from this page, on this origin, carrying the token
+  // the page was given when it signed in. SameSite alone does not cover a sibling
+  // host on the same registrable domain, and sign-out used to be a GET an <img>
+  // could fire.
+  if (!DEMO && req.method !== 'GET' && req.method !== 'HEAD') {
+    if (!sameOrigin(req)) return sendJson(res, 403, { error: 'cross-origin request refused' });
+    if (!csrfOk(SESSION_SECRET, session ? session.id : '', req.headers)) {
+      return sendJson(res, 403, { error: 'csrf token missing or wrong' });
+    }
+  }
+
+  if (pathname === '/api/logout') {
+    if (req.method !== 'POST') {
+      res.writeHead(405).end();
+      return;
+    }
+    if (session) {
+      delete sessions[session.id];
+      await saveSessions();
+    }
+    const secure = isSecure(req);
+    res.writeHead(200, {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store',
+      'set-cookie': [
+        ...SESSION_COOKIES.map((name) => `${name}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`),
+        csrfCookie(secure, '', 0),
+      ],
+    });
+    res.end(JSON.stringify({ ok: true }));
+    return;
+  }
+
   if (pathname === '/api/ingest' && req.method === 'GET') {
     return sendJson(res, 200, { events: state.ingest || [] });
   }
@@ -771,6 +863,7 @@ const server = http.createServer(async (req, res) => {
   return serveStatic(req, res, pathname);
 });
 
+await loadSessions();
 await loadStore();
 if (DEMO) await loadDemo();
 else await loadState();
