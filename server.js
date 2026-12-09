@@ -346,9 +346,14 @@ function sessionFrom(token) {
   const parts = String(token).split('.');
   if (parts.length !== 3) return null;
   const [id, expRaw, mac] = parts;
-  const expected = sign(`${id}.${expRaw}`);
-  if (mac.length !== expected.length) return null;
-  if (!crypto.timingSafeEqual(Buffer.from(mac), Buffer.from(expected))) return null;
+  // Compare bytes, not characters. A header arrives as latin1, so one character
+  // above 0x7f is two bytes in the buffer: the string length matched, the buffer
+  // length did not, and timingSafeEqual throws when they differ. That throw left
+  // the handler and an unhandled rejection took the whole process down.
+  const given = Buffer.from(mac);
+  const expected = Buffer.from(sign(`${id}.${expRaw}`));
+  if (given.length !== expected.length) return null;
+  if (!crypto.timingSafeEqual(given, expected)) return null;
   const exp = Number(expRaw);
   if (!Number.isFinite(exp) || exp <= Math.floor(Date.now() / 1000)) return null;
   if (!sessions.has(id)) return null;
@@ -398,10 +403,13 @@ function csrfFor(sessionValue) {
 }
 
 function csrfOk(req, sessionValue) {
-  const sent = String(req.headers['x-csrf-token'] || '');
-  if (!sent || !sessionValue) return false;
-  const want = csrfFor(sessionValue);
-  return sent.length === want.length && crypto.timingSafeEqual(Buffer.from(sent), Buffer.from(want));
+  const raw = String(req.headers['x-csrf-token'] || '');
+  if (!raw || !sessionValue) return false;
+  // Bytes again, for the same reason as sessionFrom: a non-ASCII header is one
+  // character and two bytes, and the compare must not throw.
+  const sent = Buffer.from(raw);
+  const want = Buffer.from(csrfFor(sessionValue));
+  return sent.length === want.length && crypto.timingSafeEqual(sent, want);
 }
 
 function cookies(req) {
@@ -785,10 +793,32 @@ function sanitizePayload(payload) {
 
 /* ---------- server ---------- */
 
-const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
-  const pathname = url.pathname;
+// Nothing a caller sends may end the process. Two one-request crashes lived in
+// here: a Host header the URL parser rejects, and a cookie whose MAC was not
+// plain ASCII. Both threw out of an async handler, and an unhandled rejection
+// takes Node down, so one anonymous request was enough to stop the board.
+// Every request now runs inside this catch, and the URL is parsed defensively.
+const server = http.createServer((req, res) => {
+  handle(req, res).catch((err) => {
+    console.error('[dashboard] request failed:', err && err.message);
+    try {
+      if (res.headersSent) res.end();
+      else sendJson(res, 500, { error: 'request failed' });
+    } catch {
+      /* the socket is already gone */
+    }
+  });
+});
+
+async function handle(req, res) {
   applySecurityHeaders(req, res);
+  let url;
+  try {
+    url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+  } catch {
+    return sendJson(res, 400, { error: 'bad request' });
+  }
+  const pathname = url.pathname;
   if (req.method !== 'GET' && req.method !== 'HEAD' && !sameOrigin(req)) {
     return sendJson(res, 403, { error: 'cross-origin request refused' });
   }
@@ -1101,7 +1131,7 @@ const server = http.createServer(async (req, res) => {
     return;
   }
   return serveStatic(req, res, pathname);
-});
+}
 
 await hardenPaths();
 await loadStore();
