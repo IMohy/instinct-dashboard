@@ -118,6 +118,16 @@ async function login() {
   return { cookie, csrf: status.csrf, setCookie: res.headers.get('set-cookie') };
 }
 
+test('healthz reports the runtime the container is actually on', async () => {
+  // the point of this field is post-deploy proof: a health check that only says
+  // "ok" cannot show which Node the image shipped with
+  const res = await fetch(`${BASE}/healthz`);
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.ok, true);
+  assert.match(body.node, /^v\d+\.\d+\.\d+$/);
+});
+
 test('every response carries the security headers', async () => {
   const res = await fetch(`${BASE}/healthz`);
   const csp = res.headers.get('content-security-policy') || '';
