@@ -452,9 +452,20 @@ const LOGIN_GLOBAL_MAX = 30;
 const LOGIN_FAIL_DELAY_MS = 250;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// The per-address lock decides whether a caller may try at all. The global
+// counter stays, but it no longer answers before the password is checked: it
+// answers 429 to wrong passwords only. Otherwise thirty wrong guesses spread
+// across thirty addresses shut the owner out of his own board for fifteen
+// minutes, which is a denial of service on the only door. The trade: while the
+// global lock is on, a distributed guesser still gets its password checked, one
+// scrypt per attempt behind the 250 ms delay, from fresh addresses it could
+// already use. What it cannot do any more is stop the owner getting in.
 function throttled(ip) {
   const entry = loginFails.get(ip);
-  if (entry && entry.until > Date.now()) return true;
+  return Boolean(entry && entry.until > Date.now());
+}
+
+function globallyFrozen() {
   return loginFailTotal.until > Date.now();
 }
 
@@ -466,6 +477,10 @@ function noteFailure(ip) {
     entry.count = 0;
   }
   loginFails.set(ip, entry);
+  // a window that is already running is not extended by more failures: the
+  // global lock is fifteen minutes from the thirtieth failure, not a freeze an
+  // attacker can hold open forever by never stopping
+  if (globallyFrozen()) return;
   loginFailTotal.count += 1;
   if (loginFailTotal.count >= LOGIN_GLOBAL_MAX) {
     loginFailTotal = { count: 0, until: Date.now() + LOGIN_LOCK_MS };
@@ -858,10 +873,16 @@ async function handle(req, res) {
     }
     if (!body || typeof body.password !== 'string' || !verifyPassword(body.password)) {
       noteFailure(ip);
+      // read the counter before the delay, not after: thirty guesses that arrive
+      // together must not all be answered from a lock only one of them caused
+      const frozen = globallyFrozen();
       await sleep(LOGIN_FAIL_DELAY_MS);
+      // the global counter answers wrong passwords, never the right one
+      if (frozen) return sendJson(res, 429, { error: 'too many attempts, wait a few minutes' });
       return sendJson(res, 401, { error: 'wrong password' });
     }
     loginFails.delete(ip);
+    loginFailTotal = { count: 0, until: 0 };
     pruneSessions();
     const issued = issueSession();
     await saveSessions();
