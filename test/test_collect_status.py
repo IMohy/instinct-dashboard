@@ -72,5 +72,32 @@ class UsageTests(unittest.TestCase):
         self.assertEqual(cs.usage_from_tasks(tasks, self.RULES)["percent_used"], 100)
 
 
+class SummaryTests(unittest.TestCase):
+    """A stream with no report in the window says so; it does not get an empty cell."""
+
+    def test_no_report_says_so_instead_of_leaving_the_cell_empty(self):
+        summary, state, label = cs.summary_for([], 4)
+        self.assertEqual(summary, "active, no report in the last 8h")
+        self.assertEqual(state, "working")
+
+    def test_no_report_and_cold_activity_is_quiet(self):
+        summary, state, _ = cs.summary_for([], 300)
+        self.assertEqual(summary, "active, no report in the last 8h")
+        self.assertEqual(state, "quiet")
+
+    def test_a_report_is_quoted_by_its_first_line_only(self):
+        summary, state, _ = cs.summary_for([("2026-12-09T10:00:00+00:00", "Waiting on his decision.\nThe rest is detail.")], 30)
+        self.assertEqual(summary, "Waiting on his decision.")
+        self.assertEqual(state, "waiting")
+
+    def test_the_window_in_the_sentence_is_the_window_used(self):
+        summary, _, _ = cs.summary_for([], 4, window_hours=2)
+        self.assertEqual(summary, "active, no report in the last 2h")
+
+    def test_a_long_first_line_is_clipped(self):
+        summary, _, _ = cs.summary_for([("2026-12-09T10:00:00+00:00", "x" * 400)], 5)
+        self.assertLessEqual(len(summary), cs.SUMMARY_CHARS)
+
+
 if __name__ == "__main__":
     unittest.main()

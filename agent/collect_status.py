@@ -241,6 +241,21 @@ def state_for(report, last_active_min):
     return "quiet", "stopped"
 
 
+def summary_for(reports, last_active_min, window_hours=None):
+    """The one line the table shows, and the state that goes with it.
+
+    A stream that was active inside the window but sent no report has nothing to
+    quote. An empty cell reads as a broken row, so it says the fact in words
+    instead: alive, and quiet for the whole window.
+    """
+    hours = WINDOW_HOURS if window_hours is None else window_hours
+    if reports:
+        state, label = state_for(reports[0][1], last_active_min)
+        return scrub(reports[0][1]).strip().split("\n")[0][:SUMMARY_CHARS], state, label
+    state, label = state_for("", last_active_min)
+    return "active, no report in the last %dh" % hours, state, label
+
+
 def usage_from_tasks(tasks, rules):
     """Percent of the day's budget used, from the same task rows the streams use.
 
@@ -325,7 +340,7 @@ def main():
         if last_active_min is not None and last_active_min > WINDOW_HOURS * 60 and not last_report:
             continue
 
-        state, label_state = state_for(last_report, last_active_min)
+        summary, state, label_state = summary_for(reports, last_active_min)
         streams.append(
             {
                 "slug": slug,
@@ -333,8 +348,8 @@ def main():
                 "state": state,
                 "state_label": label_state,
                 "last_active": last_active or (to_iso(parse_ts(reports[0][0])) if reports else None),
-                "summary": scrub(reports[0][1]).strip().split("\n")[0][:SUMMARY_CHARS] if last_report else "",
-                "links": safe_links(last_report),
+                "summary": summary,
+                "links": safe_links(last_report) if last_report else [],
                 "updates_window": len(reports),
             }
         )
