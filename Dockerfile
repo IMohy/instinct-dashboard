@@ -17,11 +17,17 @@ COPY dist ./dist
 # The app only ever writes inside DATA_DIR, so it has no reason to run as root.
 # Anything that gets code execution in this container should not land as uid 0
 # beside the volume that holds the board's own state.
-RUN apk add --no-cache su-exec && mkdir -p /data && chown node:node /data
+# curl is here for the container's own health probe: the image shipped none, so a
+# curl-based check could only ever fail and the operator learned to ignore it.
+RUN apk add --no-cache su-exec curl && mkdir -p /data && chown node:node /data
 # A volume that already exists was created by an earlier image and is owned by
 # root, so `USER node` on its own would make every write to it fail. The entrypoint
 # fixes that ownership and then drops to node before anything serves a request.
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
 EXPOSE 3000
+# The same endpoint the platform probes, answered before the login gate and cheap
+# enough to ask every 30 seconds.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+  CMD curl -fsS "http://127.0.0.1:${PORT:-3000}/healthz" || exit 1
 CMD ["node", "server.js"]
