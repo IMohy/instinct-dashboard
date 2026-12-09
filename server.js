@@ -950,8 +950,8 @@ async function handle(req, res) {
     let body;
     try {
       body = JSON.parse(await readBody(req));
-    } catch {
-      return sendJson(res, 400, { error: 'invalid json' });
+    } catch (err) {
+      return sendBodyError(res, err);
     }
     if (!PASS_HASH || !SESSION_SECRET) {
       return sendJson(res, 503, { error: 'login is not configured' });
@@ -1099,8 +1099,8 @@ async function handle(req, res) {
       let body;
       try {
         body = JSON.parse(await readBody(req));
-      } catch {
-        return sendJson(res, 400, { error: 'invalid json' });
+      } catch (err) {
+        return sendBodyError(res, err);
       }
       const next = String(body.state || '');
       if (!['done', 'failed', 'routed', 'refused'].includes(next)) {
@@ -1165,8 +1165,8 @@ async function handle(req, res) {
     let body;
     try {
       body = JSON.parse(await readBody(req));
-    } catch {
-      return sendJson(res, 400, { error: 'invalid json' });
+    } catch (err) {
+      return sendBodyError(res, err);
     }
     const text = String(body?.text || '').replace(/\s+/g, ' ').trim();
     if (!text) return sendJson(res, 422, { error: 'command text is empty' });
