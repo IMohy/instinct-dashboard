@@ -244,9 +244,11 @@ def state_for(report, last_active_min):
 def usage_from_tasks(tasks, rules):
     """Percent of the day's budget used, from the same task rows the streams use.
 
-    tasks list --with-cost reports cost_today_pct as a fraction of the daily
-    budget, so 0.08 means 8 percent. Returns None when nothing was spent, and the
-    page then shows its empty state instead of a made-up zero.
+    tasks list --with-cost already reports cost_today_pct as a percent of the
+    daily budget, so 0.08 means 0.08 percent and 2.4 means 2.4 percent. It is
+    not a fraction, so it is used as-is and never multiplied by 100. Returns
+    None when nothing was spent, and the page then shows its empty state
+    instead of a made-up zero.
     """
     total = 0.0
     rows = []
@@ -256,11 +258,11 @@ def usage_from_tasks(tasks, rules):
             continue
         total += share
         _, label = stream_identity(task.get("name"), rules)
-        rows.append({"name": label, "percent_used": min(100, round(share * 100, 2))})
+        rows.append({"name": label, "percent_used": min(100, round(share, 2))})
     if not rows:
         return None
     rows.sort(key=lambda row: row["percent_used"], reverse=True)
-    used = min(100, round(total * 100))
+    used = min(100, round(total, 2))
     now = datetime.now(timezone.utc)
     day_end = now.astimezone(TZ).replace(hour=23, minute=59, second=59, microsecond=0)
     return {
