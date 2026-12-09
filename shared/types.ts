@@ -79,6 +79,22 @@ export interface MorningReport {
   entries?: MorningEntry[];
 }
 
+export interface AgentCost {
+  name: string;
+  model_mode?: string;
+  pct?: number | null;
+  share?: number | null;
+  last_active?: string | null;
+  state?: string;
+}
+
+export interface AgentCosts {
+  /* today's budget share per agent, most expensive first */
+  window?: string;
+  total_pct?: number | null;
+  items?: AgentCost[];
+}
+
 export interface Counts {
   streams?: number;
   working?: number;
@@ -96,6 +112,7 @@ export interface StatusPayload {
   activity?: ActivityItem[];
   timeline?: TimelineBucket[];
   morning?: MorningReport;
+  agents?: AgentCosts;
   usage?: Usage;
 }
 

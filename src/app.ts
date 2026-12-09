@@ -8,7 +8,7 @@ import type {
   Stream,
 } from '../shared/types';
 
-type Section = 'overview' | 'morning' | 'streams' | 'todos' | 'commands' | 'activity';
+type Section = 'overview' | 'morning' | 'streams' | 'todos' | 'commands' | 'activity' | 'cost';
 type ThemeName = 'retro' | 'graphite' | 'spruce';
 
 interface RefreshRound {
@@ -69,7 +69,7 @@ const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').match
 if (reduceMotion) document.body.classList.add('no-motion');
 const smallScreen = window.matchMedia('(max-width: 640px)');
 
-const SECTIONS: Section[] = ['overview', 'morning', 'streams', 'todos', 'commands', 'activity'];
+const SECTIONS: Section[] = ['overview', 'morning', 'streams', 'todos', 'commands', 'activity', 'cost'];
 const THEMES: ThemeName[] = ['retro', 'graphite', 'spruce'];
 const THEME_KEY = 'dash.theme';
 
@@ -485,6 +485,11 @@ function sectionSub(name: Section): string {
     });
   }
   if (name === 'streams') return t('subStreams', { n: streams.length });
+  if (name === 'cost') {
+    const costs = payload.agents;
+    const items = (costs && costs.items) || [];
+    return t('subCost', { n: items.length, total: (costs && costs.total_pct) ?? 0 });
+  }
   if (name === 'morning') {
     const morning = payload.morning;
     const entries = (morning && morning.entries) || [];
@@ -879,8 +884,48 @@ function renderMorning() {
           <span class="m-who" dir="auto">${esc(e.who)}</span>
           <span class="m-kind" data-kind="${esc(kind)}">${esc(t(`kind.${kind}`))}</span>
         </div>
-        <p class="m-text">${esc(e.text)}</p>
+        <p class="m-text" dir="auto">${esc(e.text)}</p>
       </div>
+    </li>`;
+    })
+    .join('');
+}
+
+/* ---------- cost per agent ---------- */
+
+function renderCost() {
+  const payload = view.status && view.status.payload;
+  const costs = payload && payload.agents;
+  const list = el('cost-list');
+  const lede = el('cost-lede');
+  const hint = el('cost-hint');
+  if (!list || !lede) return;
+  const items = (costs && costs.items) || [];
+  if (!costs || !items.length) {
+    if (hint) hint.textContent = '';
+    lede.textContent = '';
+    list.innerHTML = `<li class="cost-empty">${doodleEmpty(t('costEmpty'), 'loop')}</li>`;
+    return;
+  }
+  const total = costs.total_pct ?? 0;
+  const top = items[0];
+  if (hint) hint.textContent = t('costTop', { name: top.name, share: String(top.share ?? 0) });
+  lede.textContent = t('costLede', { total: String(total), n: String(items.length) });
+  list.innerHTML = items
+    .map((a) => {
+      const share = Math.max(0, Math.min(100, a.share ?? 0));
+      const parts = relParts(a.last_active ?? null);
+      const ago = parts ? `<b>${parts.n}</b> ${esc(parts.label)}` : '';
+      const model = a.model_mode === 'fast' ? t('costModelFast') : a.model_mode ? t('costModelSmart') : '';
+      return `<li class="c-item" data-state="${esc(a.state || 'stopped')}">
+      <div class="c-top">
+        <span class="c-dot" aria-hidden="true"></span>
+        <span class="c-name" dir="auto">${esc(a.name)}</span>
+        ${model ? `<span class="c-model">${esc(model)}</span>` : ''}
+        <span class="c-pct num">${esc(String(a.pct ?? 0))}%</span>
+      </div>
+      <div class="c-bar"><i style="width:${Math.max(2, share)}%"></i></div>
+      <div class="c-meta">${esc(t('costShare', { share: String(Math.round(share)) }))}${ago ? ` · ${esc(t('costLast'))} ${ago}` : ''}</div>
     </li>`;
     })
     .join('');
@@ -1206,6 +1251,7 @@ function renderNavCounts() {
   setCount('count-overview', counts.waiting ?? '');
   setCount('count-streams', streams.length || '');
   setCount('count-morning', ((payload && payload.morning && payload.morning.entries) || []).length || '');
+  setCount('count-cost', ((payload && payload.agents && payload.agents.items) || []).length || '');
   setCount('count-todos', todos.length || '');
   setCount('count-commands', pending || view.commands.length || '');
   setCount('count-activity', ((payload && payload.activity) || []).length || '');
@@ -1221,6 +1267,7 @@ function renderAll() {
   renderSignal();
   renderUsage();
   renderMorning();
+  renderCost();
   renderStreams();
   renderStateSummary();
   renderNeeds();

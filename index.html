@@ -46,6 +46,11 @@
         <span class="nav-label" data-i18n="nav.morning">Morning</span>
         <span class="nav-count" id="count-morning"></span>
       </a>
+      <a class="nav-item" href="#cost" data-section="cost">
+        <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M2 13V6M6 13V3M10 13V8M14 13V5"/></svg></span>
+        <span class="nav-label" data-i18n="nav.cost">Cost</span>
+        <span class="nav-count" id="count-cost"></span>
+      </a>
       <a class="nav-item" href="#streams" data-section="streams">
         <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M1.5 4h13M1.5 8h13M1.5 12h8"/></svg></span>
         <span class="nav-label" data-i18n="nav.streams">Work streams</span>
@@ -204,6 +209,18 @@
         </div>
       </section>
 
+      <!-- cost -->
+      <section class="view" id="view-cost" data-view="cost" hidden>
+        <div class="card">
+          <div class="card-head">
+            <h2><span class="idx">[01]</span><span data-i18n="costTitle">Who eats the budget</span></h2>
+            <span class="card-hint mono" id="cost-hint"></span>
+          </div>
+          <p class="morning-lede" id="cost-lede"></p>
+          <ol class="cost" id="cost-list"></ol>
+        </div>
+      </section>
+
       <!-- streams -->
       <section class="view" id="view-streams" data-view="streams" hidden>
         <div class="split split-wide">
@@ -287,6 +304,11 @@
     <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M9.2 1.8a6.4 6.4 0 1 0 5 9.9A5.1 5.1 0 0 1 9.2 1.8Z"/></svg></span>
     <span class="tab-label" data-i18n="nav.tabMorning">Morning</span>
     <span class="tab-count" id="tab-count-morning"></span>
+  </a>
+  <a class="tab" href="#cost" data-section="cost">
+    <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M2 13V6M6 13V3M10 13V8M14 13V5"/></svg></span>
+    <span class="tab-label" data-i18n="nav.tabCost">Cost</span>
+    <span class="tab-count" id="tab-count-cost"></span>
   </a>
   <a class="tab" href="#streams" data-section="streams">
     <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M1.5 4h13M1.5 8h13M1.5 12h8"/></svg></span>

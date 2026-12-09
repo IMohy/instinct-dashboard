@@ -434,5 +434,51 @@
     "text": "Retry queue drains in order now, no stuck jobs"
    }
   ]
+ },
+ "agents": {
+  "window": "today",
+  "total_pct": 62.0,
+  "items": [
+   {
+    "name": "Marketing site",
+    "model_mode": "smart",
+    "pct": 24.8,
+    "share": 40,
+    "last_active": "2026-01-01T08:57:00Z",
+    "state": "working"
+   },
+   {
+    "name": "Billing API",
+    "model_mode": "smart",
+    "pct": 16.5,
+    "share": 27,
+    "last_active": "2026-01-01T08:40:00Z",
+    "state": "working"
+   },
+   {
+    "name": "Mobile app",
+    "model_mode": "smart",
+    "pct": 12.4,
+    "share": 20,
+    "last_active": "2026-01-01T08:12:00Z",
+    "state": "quiet"
+   },
+   {
+    "name": "Data pipeline",
+    "model_mode": "fast",
+    "pct": 5.2,
+    "share": 8,
+    "last_active": "2026-01-01T07:30:00Z",
+    "state": "quiet"
+   },
+   {
+    "name": "Docs",
+    "model_mode": "fast",
+    "pct": 3.1,
+    "share": 5,
+    "last_active": "2026-01-01T06:55:00Z",
+    "state": "stopped"
+   }
+  ]
  }
 }

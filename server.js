@@ -78,6 +78,14 @@ async function loadDemo() {
   parsed.generated_at = new Date(now).toISOString();
   for (const stream of parsed.streams || []) stream.last_active = shiftIso(stream.last_active, delta);
   for (const item of parsed.activity || []) item.ts = shiftIso(item.ts, delta);
+  if (parsed.morning) {
+    parsed.morning.from = shiftIso(parsed.morning.from, delta);
+    parsed.morning.to = shiftIso(parsed.morning.to, delta);
+    for (const entry of parsed.morning.entries || []) entry.ts = shiftIso(entry.ts, delta);
+  }
+  for (const agent of (parsed.agents && parsed.agents.items) || []) {
+    agent.last_active = shiftIso(agent.last_active, delta);
+  }
   if (parsed.usage) {
     parsed.usage.updated_at = shiftIso(parsed.usage.updated_at, delta);
     const end = new Date(now);

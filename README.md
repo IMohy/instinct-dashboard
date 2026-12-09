@@ -23,6 +23,10 @@ Every image below is the page running on the demo payload that ships in `demo/` 
 | --- | --- |
 | ![Morning report in English](docs/shot-1440-en-morning.png) | ![Morning report in Arabic](docs/shot-1440-ar-morning.png) |
 
+| Cost per agent, English | Cost per agent, Arabic |
+| --- | --- |
+| ![Cost per agent in English](docs/shot-1440-en-cost.png) | ![Cost per agent in Arabic](docs/shot-1440-ar-cost.png) |
+
 | Commands, English | Commands, Arabic |
 | --- | --- |
 | ![Commands in English](docs/shot-1440-en-commands.png) | ![Commands in Arabic](docs/shot-1440-ar-commands.png) |
@@ -41,7 +45,8 @@ Every image below is the page running on the demo payload that ships in `demo/` 
 
 - **Freshness, permanently.** The header carries the age of the last payload. Past 20 minutes it turns amber, past an hour red, and a banner states that what is below is the last known state rather than the current one. If the push stops, the page says so instead of showing a cheerful stale screen.
 - **Work signal.** An hourly curve of how much moved in the window, so a burst or a gap is visible at a glance.
-- **A sidebar, not one long page.** Six sections, each with its own space: overview, morning, work streams, todos, commands, activity. The current one lives in the URL (`#streams`), so a link opens straight to it.
+- **A sidebar, not one long page.** Seven sections, each with its own space: overview, morning, work streams, todos, commands, activity, cost. The current one lives in the URL (`#streams`), so a link opens straight to it.
+- **Cost per agent.** Today's budget share per agent, most expensive first, with the percentage each one is actually using, the share of the total it takes, its model and when it last moved. The total sits in the header, so "who is eating the budget" is one glance rather than a spreadsheet.
 - **Morning report.** One timeline of everything the agents reported between the last night start (22:00 by default) and now, newest at the bottom: time, who, what kind of move it was, and the line itself. It answers "what happened while I slept" on one screen instead of in a feed you have to reconstruct.
 - **Counters.** Working now, waiting on you, open todos, updates in the window, each with the ratio it is drawn from.
 - **Work streams as a table, grouped by state.** The same fields in the same place on every row: stream, the last line the agent reported, when it last moved, updates in the window, up to two links, pause control. Numbers sit in their own aligned columns so a column can be scanned.
@@ -257,6 +262,20 @@ Only `generated_at` is required. Every other field is optional, and missing piec
     "entries": [
       { "ts": "2025-12-31T22:14:00Z", "who": "Billing API", "kind": "fix", "text": "Webhook retries no longer double-post a charge" }
     ]                                       // kind: fix | merge | deploy | test | doc | report
+  },
+  "agents": {
+    "window": "today",
+    "total_pct": 62,                        // percent of the day's budget used, all agents
+    "items": [
+      {
+        "name": "Billing API",
+        "model_mode": "smart",              // free text, shown as a chip
+        "pct": 24.8,                        // this agent's own percent of the budget
+        "share": 40,                        // its share of the total spend
+        "last_active": "2026-01-01T08:57:00Z",
+        "state": "working"                  // working | quiet | stopped
+      }
+    ]
   }
 }
 ```

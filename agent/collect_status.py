@@ -30,6 +30,7 @@ WINDOW_HOURS = int(os.environ.get("DASH_WINDOW_HOURS", os.environ.get("WINDOW_HO
 MAX_STREAMS = 8
 MAX_ACTIVITY = 12
 MAX_MORNING = 40
+MAX_AGENTS = 12
 NIGHT_START_HOUR = int(os.environ.get("DASH_NIGHT_START_HOUR", "22"))
 SUMMARY_CHARS = 120
 UTC_OFFSET = float(os.environ.get("DASH_UTC_OFFSET", "0"))
@@ -399,6 +400,41 @@ def main():
         "entries": morning_entries,
     }
 
+    agent_costs = []
+    total_pct = 0.0
+    for task in tasks:
+        if task.get("platform_owned"):
+            continue
+        try:
+            pct = float(task.get("cost_today_pct") or 0)
+        except (TypeError, ValueError):
+            pct = 0.0
+        if pct <= 0:
+            continue
+        last_active = task.get("last_active")
+        mins = minutes_since(last_active)
+        if mins is not None and mins <= 12:
+            state = "working"
+        elif mins is not None and mins <= 60:
+            state = "quiet"
+        else:
+            state = "stopped"
+        agent_costs.append(
+            {
+                "name": (task.get("name") or "agent")[:60],
+                "model_mode": task.get("model_mode") or "",
+                "pct": round(pct, 2),
+                "last_active": last_active,
+                "state": state,
+            }
+        )
+        total_pct += pct
+    for item in agent_costs:
+        item["share"] = round(item["pct"] / total_pct * 100) if total_pct else 0
+    agent_costs.sort(key=lambda a: a["pct"], reverse=True)
+    agent_costs = agent_costs[:MAX_AGENTS]
+    agents_block = {"window": "today", "total_pct": round(total_pct, 2), "items": agent_costs}
+
     todo_items = []
     for todo in todos:
         if todo.get("status") != "open":
@@ -429,13 +465,14 @@ def main():
         "activity": activity,
         "timeline": timeline,
         "morning": morning,
+        "agents": agents_block,
     }
 
     with open(OUT_PATH, "w", encoding="utf-8") as fh:
         json.dump(payload, fh, ensure_ascii=False, indent=1)
 
-    print("wrote %s: %d streams, %d todos, %d activity, %d timeline buckets, %d morning lines"
-          % (OUT_PATH, len(streams), len(todo_items), len(activity), len(timeline), len(morning_entries)))
+    print("wrote %s: %d streams, %d todos, %d activity, %d timeline buckets, %d morning lines, %d agents costed"
+          % (OUT_PATH, len(streams), len(todo_items), len(activity), len(timeline), len(morning_entries), len(agent_costs)))
 
 
 if __name__ == "__main__":
