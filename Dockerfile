@@ -17,7 +17,11 @@ COPY dist ./dist
 # The app only ever writes inside DATA_DIR, so it has no reason to run as root.
 # Anything that gets code execution in this container should not land as uid 0
 # beside the volume that holds the board's own state.
-RUN mkdir -p /data && chown node:node /data
-USER node
+RUN apk add --no-cache su-exec && mkdir -p /data && chown node:node /data
+# A volume that already exists was created by an earlier image and is owned by
+# root, so `USER node` on its own would make every write to it fail. The entrypoint
+# fixes that ownership and then drops to node before anything serves a request.
+COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
 EXPOSE 3000
 CMD ["node", "server.js"]
