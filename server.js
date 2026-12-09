@@ -161,7 +161,7 @@ function normalizeIngest(body) {
 
 async function loadState() {
   try {
-    const raw = await readFile(DATA_FILE, 'utf8');
+    const raw = await readPrivate(DATA_FILE);
     const parsed = JSON.parse(raw);
     state = {
       payload: parsed.payload || null,
@@ -176,7 +176,7 @@ async function loadState() {
 
 async function loadStore() {
   try {
-    const raw = await readFile(COMMANDS_FILE, 'utf8');
+    const raw = await readPrivate(COMMANDS_FILE);
     const parsed = JSON.parse(raw);
     store = {
       commands: Array.isArray(parsed.commands) ? parsed.commands : [],
@@ -199,6 +199,29 @@ async function loadStore() {
 // now the session records, so the files are private to the account that runs the
 // server: 0700 for the directory, 0600 for the files. An existing file keeps the
 // mode it was created with, so the mode is set again after every write.
+// A file that is only ever read never gets the mode its first write would set, and
+// a directory that already existed is not re-created with 0700. Both are corrected
+// on open, so an install that predates this change is fixed too, not only a new one.
+async function readPrivate(file) {
+  const raw = await readFile(file, 'utf8');
+  await chmod(file, 0o600).catch(() => {});
+  return raw;
+}
+
+async function hardenPaths() {
+  try {
+    await mkdir(DATA_DIR, { recursive: true, mode: 0o700 });
+    await chmod(DATA_DIR, 0o700);
+  } catch (err) {
+    console.error('[dashboard] could not tighten the data directory:', err.message);
+  }
+  for (const file of [DATA_FILE, COMMANDS_FILE, SESSIONS_FILE, TOKENS_FILE]) {
+    await chmod(file, 0o600).catch((err) => {
+      if (err.code !== 'ENOENT') console.error('[dashboard] could not tighten %s:', path.basename(file), err.message);
+    });
+  }
+}
+
 async function writePrivate(file, obj) {
   const body = JSON.stringify(obj);
   try {
@@ -293,7 +316,7 @@ function pruneSessions() {
 
 async function loadSessions() {
   try {
-    const parsed = JSON.parse(await readFile(SESSIONS_FILE, 'utf8'));
+    const parsed = JSON.parse(await readPrivate(SESSIONS_FILE));
     sessions = new Map(Object.entries(parsed.sessions || {}));
     const dropped = pruneSessions();
     console.log(
@@ -323,9 +346,14 @@ function sessionFrom(token) {
   const parts = String(token).split('.');
   if (parts.length !== 3) return null;
   const [id, expRaw, mac] = parts;
-  const expected = sign(`${id}.${expRaw}`);
-  if (mac.length !== expected.length) return null;
-  if (!crypto.timingSafeEqual(Buffer.from(mac), Buffer.from(expected))) return null;
+  // Compare bytes, not characters. A header arrives as latin1, so one character
+  // above 0x7f is two bytes in the buffer: the string length matched, the buffer
+  // length did not, and timingSafeEqual throws when they differ. That throw left
+  // the handler and an unhandled rejection took the whole process down.
+  const given = Buffer.from(mac);
+  const expected = Buffer.from(sign(`${id}.${expRaw}`));
+  if (given.length !== expected.length) return null;
+  if (!crypto.timingSafeEqual(given, expected)) return null;
   const exp = Number(expRaw);
   if (!Number.isFinite(exp) || exp <= Math.floor(Date.now() / 1000)) return null;
   if (!sessions.has(id)) return null;
@@ -375,10 +403,13 @@ function csrfFor(sessionValue) {
 }
 
 function csrfOk(req, sessionValue) {
-  const sent = String(req.headers['x-csrf-token'] || '');
-  if (!sent || !sessionValue) return false;
-  const want = csrfFor(sessionValue);
-  return sent.length === want.length && crypto.timingSafeEqual(Buffer.from(sent), Buffer.from(want));
+  const raw = String(req.headers['x-csrf-token'] || '');
+  if (!raw || !sessionValue) return false;
+  // Bytes again, for the same reason as sessionFrom: a non-ASCII header is one
+  // character and two bytes, and the compare must not throw.
+  const sent = Buffer.from(raw);
+  const want = Buffer.from(csrfFor(sessionValue));
+  return sent.length === want.length && crypto.timingSafeEqual(sent, want);
 }
 
 function cookies(req) {
@@ -516,7 +547,7 @@ async function agentTokens() {
     const tokens = [];
     if (mtime) {
       try {
-        const parsed = JSON.parse(await readFile(TOKENS_FILE, 'utf8'));
+        const parsed = JSON.parse(await readPrivate(TOKENS_FILE));
         for (const token of parsed.tokens || []) {
           if (!token || typeof token.hash !== 'string' || !token.hash) continue;
           tokens.push({
@@ -762,10 +793,32 @@ function sanitizePayload(payload) {
 
 /* ---------- server ---------- */
 
-const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
-  const pathname = url.pathname;
+// Nothing a caller sends may end the process. Two one-request crashes lived in
+// here: a Host header the URL parser rejects, and a cookie whose MAC was not
+// plain ASCII. Both threw out of an async handler, and an unhandled rejection
+// takes Node down, so one anonymous request was enough to stop the board.
+// Every request now runs inside this catch, and the URL is parsed defensively.
+const server = http.createServer((req, res) => {
+  handle(req, res).catch((err) => {
+    console.error('[dashboard] request failed:', err && err.message);
+    try {
+      if (res.headersSent) res.end();
+      else sendJson(res, 500, { error: 'request failed' });
+    } catch {
+      /* the socket is already gone */
+    }
+  });
+});
+
+async function handle(req, res) {
   applySecurityHeaders(req, res);
+  let url;
+  try {
+    url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+  } catch {
+    return sendJson(res, 400, { error: 'bad request' });
+  }
+  const pathname = url.pathname;
   if (req.method !== 'GET' && req.method !== 'HEAD' && !sameOrigin(req)) {
     return sendJson(res, 403, { error: 'cross-origin request refused' });
   }
@@ -1049,9 +1102,11 @@ const server = http.createServer(async (req, res) => {
     const now = new Date().toISOString();
     if (cmdAction[2] === 'confirm') {
       if (cmd.state !== 'needs_confirmation') return sendJson(res, 409, { error: 'nothing to confirm' });
-      // the click confirms the text that was read, not a row that changed under it
-      if (echo !== null && echo !== cmd.text) {
-        return sendJson(res, 409, { error: 'confirmation does not match the command', text: cmd.text });
+      // the click confirms the text that was read, not a row that changed under it,
+      // so the exact text has to come back: a confirmation carrying none cannot be
+      // checked against anything and is refused too
+      if (echo === null || echo !== cmd.text) {
+        return sendJson(res, 409, { error: 'confirmation must echo the exact command text', text: cmd.text });
       }
       cmd.state = 'received';
     } else {
@@ -1076,8 +1131,9 @@ const server = http.createServer(async (req, res) => {
     return;
   }
   return serveStatic(req, res, pathname);
-});
+}
 
+await hardenPaths();
 await loadStore();
 await loadSessions();
 if (DEMO) await loadDemo();
