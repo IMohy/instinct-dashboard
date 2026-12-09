@@ -15,7 +15,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-const PORT = 3217;
+const PORT = 3241;
 const BASE = `http://127.0.0.1:${PORT}`;
 const TOKEN = 'test-agent-token';
 const PASSWORD = 'test-password';
