@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { confirmEchoOk, needsConfirmation } from './lib/commands.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // The Vite build lands in dist/. A source checkout without a build still works
@@ -41,7 +42,8 @@ const COMMAND_MAX_CHARS = 400;
 // Anything that could destroy work, commit money or reach another person needs an
 // explicit confirmation in the UI before it can be picked up. This is a guard, not
 // an authority: it never decides what the command means, only that a human has to
-// look at it twice.
+// look at it twice. It is no longer the only trigger: anything that is not one of
+// the built-in verbs asks for confirmation too (see lib/commands.js).
 const DESTRUCTIVE_RE = new RegExp(
   '\\b(' + [
     'delete', 'remove', 'drop', 'wipe', 'erase', 'reset', 'revert', 'rollback', 'revoke', 'rotate',
@@ -710,7 +712,7 @@ const server = http.createServer(async (req, res) => {
       const pending = store.commands.find((c) => /^refresh$/i.test(c.text) && ['received', 'running'].includes(c.state));
       if (pending) return sendJson(res, 200, { command: pending, deduped: true, paused: store.paused });
     }
-    const needs = DESTRUCTIVE_RE.test(text);
+    const needs = needsConfirmation(text, DESTRUCTIVE_RE);
     const cmd = {
       id: newCommandId(),
       text,
@@ -746,6 +748,15 @@ const server = http.createServer(async (req, res) => {
     const now = new Date().toISOString();
     if (cmdAction[2] === 'confirm') {
       if (cmd.state !== 'needs_confirmation') return sendJson(res, 409, { error: 'nothing to confirm' });
+      let body = {};
+      try {
+        body = JSON.parse(await readBody(req));
+      } catch {
+        body = {};
+      }
+      if (!confirmEchoOk(cmd, body)) {
+        return sendJson(res, 422, { error: 'confirm must echo the exact command text', text: cmd.text });
+      }
       cmd.state = 'received';
     } else {
       cmd.state = 'canceled';

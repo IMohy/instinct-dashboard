@@ -1147,7 +1147,14 @@ async function startRefresh() {
 
 async function commandAction(id: string, action: string): Promise<void> {
   try {
-    const data = await getJson<{ command: Command }>(`/api/commands/${encodeURIComponent(id)}/${action}`, { method: 'POST' });
+    const pending = view.commands.find((c) => c.id === id);
+    const init: RequestInit = { method: 'POST' };
+    if (action === 'confirm') {
+      // the click confirms the exact text that will run, so send it back
+      init.headers = { 'content-type': 'application/json' };
+      init.body = JSON.stringify({ text: pending ? pending.text : '' });
+    }
+    const data = await getJson<{ command: Command }>(`/api/commands/${encodeURIComponent(id)}/${action}`, init);
     view.commands = view.commands.map((c) => (c.id === data.command.id ? data.command : c));
     view.signatures.queue = '';
     renderQueue(true);
