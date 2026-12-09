@@ -1,6 +1,8 @@
 import { t, setLang, getLang, detectLang, agoFromIso, pluralUnit } from './i18n';
 import type {
   ActivityItem,
+  IngestEvent,
+  IngestResponse,
   Command,
   CommandsResponse,
   GithubData,
@@ -8,7 +10,7 @@ import type {
   Stream,
 } from '../shared/types';
 
-type Section = 'overview' | 'morning' | 'streams' | 'todos' | 'commands' | 'activity' | 'cost';
+type Section = 'overview' | 'morning' | 'streams' | 'todos' | 'commands' | 'activity' | 'cost' | 'collector';
 type ThemeName = 'retro' | 'graphite' | 'spruce';
 
 interface RefreshRound {
@@ -47,6 +49,7 @@ interface ViewState {
   commands: Command[];           // /api/commands
   paused: Record<string, boolean>;
   github: GithubPayload | null;
+  ingest: IngestEvent[];
   countdown: number;
   refresh: RefreshRound | null;  // an open round trip through the queue
   notice: Notice | null;         // short-lived line in the freshness pill
@@ -69,7 +72,7 @@ const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').match
 if (reduceMotion) document.body.classList.add('no-motion');
 const smallScreen = window.matchMedia('(max-width: 640px)');
 
-const SECTIONS: Section[] = ['overview', 'morning', 'streams', 'todos', 'commands', 'activity', 'cost'];
+const SECTIONS: Section[] = ['overview', 'morning', 'streams', 'todos', 'commands', 'activity', 'cost', 'collector'];
 const THEMES: ThemeName[] = ['retro', 'graphite', 'spruce'];
 const THEME_KEY = 'dash.theme';
 
@@ -80,6 +83,7 @@ const view: ViewState = {
   commands: [],
   paused: {},
   github: null,
+  ingest: [],
   countdown: 30,
   refresh: null,
   notice: null,
@@ -189,6 +193,15 @@ async function loadCommands() {
     renderNeeds();
     renderNavCounts();
   } catch { /* keep the last view */ }
+}
+
+async function loadIngest() {
+  try {
+    const data = await getJson<IngestResponse>('/api/ingest');
+    view.ingest = data.events || [];
+  } catch { /* keep the last view */ }
+  renderIngest();
+  renderNavCounts();
 }
 
 async function loadGithub() {
@@ -485,6 +498,9 @@ function sectionSub(name: Section): string {
     });
   }
   if (name === 'streams') return t('subStreams', { n: streams.length });
+  if (name === 'collector') {
+    return t('subCollector', { n: (view.ingest || []).length });
+  }
   if (name === 'cost') {
     const costs = payload.agents;
     const items = (costs && costs.items) || [];
@@ -931,6 +947,49 @@ function renderCost() {
     .join('');
 }
 
+/* ---------- collector feed ---------- */
+
+function renderIngest() {
+  const list = el('ingest-list');
+  const curl = el('ingest-curl');
+  const lede = el('collector-lede');
+  const hint = el('collector-hint');
+  if (curl) {
+    curl.textContent = [
+      'curl -X POST ' + location.origin + '/api/ingest \\',
+      '  -H "authorization: Bearer $DASH_AGENT_TOKEN" \\',
+      '  -H "content-type: application/json" \\',
+      '  -d \'{"agent":"Claude Code","line":"Refactored the auth guard"}\'',
+    ].join('\n');
+  }
+  if (lede) lede.textContent = t('collectorLede');
+  if (!list) return;
+  const events = view.ingest || [];
+  if (hint) hint.textContent = events.length ? t('subCollector', { n: events.length }) : '';
+  if (!events.length) {
+    list.innerHTML = `<li class="ingest-empty">${doodleEmpty(t('collectorEmpty'), 'loop')}</li>`;
+    return;
+  }
+  list.innerHTML = events
+    .slice(0, 24)
+    .map((e) => {
+      const parts = relParts(e.ts);
+      const ago = parts ? `<b>${parts.n}</b> ${esc(parts.label)}` : '';
+      const cost = e.cost_pct != null ? ` · ${esc(String(e.cost_pct))}%` : '';
+      return `<li class="i-item" data-state="${esc(e.state || 'working')}">
+      <span class="i-dot" aria-hidden="true"></span>
+      <div class="i-body">
+        <div class="i-head">
+          <span class="i-agent" dir="auto">${esc(e.agent)}</span>
+          <span class="i-meta">${ago}${cost}</span>
+        </div>
+        <p class="i-line" dir="auto">${esc(e.line)}</p>
+      </div>
+    </li>`;
+    })
+    .join('');
+}
+
 function renderNeeds() {
   const payload = view.status && view.status.payload;
   const streams = (payload && payload.streams) || [];
@@ -1252,6 +1311,7 @@ function renderNavCounts() {
   setCount('count-streams', streams.length || '');
   setCount('count-morning', ((payload && payload.morning && payload.morning.entries) || []).length || '');
   setCount('count-cost', ((payload && payload.agents && payload.agents.items) || []).length || '');
+  setCount('count-collector', (view.ingest || []).length || '');
   setCount('count-todos', todos.length || '');
   setCount('count-commands', pending || view.commands.length || '');
   setCount('count-activity', ((payload && payload.activity) || []).length || '');
@@ -1268,6 +1328,7 @@ function renderAll() {
   renderUsage();
   renderMorning();
   renderCost();
+  renderIngest();
   renderStreams();
   renderStateSummary();
   renderNeeds();
@@ -1376,6 +1437,8 @@ export function boot(): void {
   loadStatus();
   loadCommands();
   loadGithub();
+  loadIngest();
+  setInterval(loadIngest, 15000);
   setInterval(tick, 1000);
   setInterval(loadCommands, 6000);
   setInterval(() => {

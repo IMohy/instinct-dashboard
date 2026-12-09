@@ -95,6 +95,18 @@ export interface AgentCosts {
   items?: AgentCost[];
 }
 
+export interface IngestEvent {
+  ts: string;
+  agent: string;
+  line: string;
+  state?: string;
+  cost_pct?: number | null;
+}
+
+export interface IngestResponse {
+  events: IngestEvent[];
+}
+
 export interface Counts {
   streams?: number;
   working?: number;

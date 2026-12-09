@@ -27,6 +27,10 @@ Every image below is the page running on the demo payload that ships in `demo/` 
 | --- | --- |
 | ![Cost per agent in English](docs/shot-1440-en-cost.png) | ![Cost per agent in Arabic](docs/shot-1440-ar-cost.png) |
 
+| Collector, English | Collector, Arabic |
+| --- | --- |
+| ![Collector in English](docs/shot-1440-en-collector.png) | ![Collector in Arabic](docs/shot-1440-ar-collector.png) |
+
 | Commands, English | Commands, Arabic |
 | --- | --- |
 | ![Commands in English](docs/shot-1440-en-commands.png) | ![Commands in Arabic](docs/shot-1440-ar-commands.png) |
@@ -45,7 +49,7 @@ Every image below is the page running on the demo payload that ships in `demo/` 
 
 - **Freshness, permanently.** The header carries the age of the last payload. Past 20 minutes it turns amber, past an hour red, and a banner states that what is below is the last known state rather than the current one. If the push stops, the page says so instead of showing a cheerful stale screen.
 - **Work signal.** An hourly curve of how much moved in the window, so a burst or a gap is visible at a glance.
-- **A sidebar, not one long page.** Seven sections, each with its own space: overview, morning, work streams, todos, commands, activity, cost. The current one lives in the URL (`#streams`), so a link opens straight to it.
+- **A sidebar, not one long page.** Eight sections, each with its own space: overview, morning, work streams, todos, commands, activity, cost, collector. The current one lives in the URL (`#streams`), so a link opens straight to it.
 - **Cost per agent.** Today's budget share per agent, most expensive first, with the percentage each one is actually using, the share of the total it takes, its model and when it last moved. The total sits in the header, so "who is eating the budget" is one glance rather than a spreadsheet.
 - **Morning report.** One timeline of everything the agents reported between the last night start (22:00 by default) and now, newest at the bottom: time, who, what kind of move it was, and the line itself. It answers "what happened while I slept" on one screen instead of in a feed you have to reconstruct.
 - **Counters.** Working now, waiting on you, open todos, updates in the window, each with the ratio it is drawn from.
@@ -215,6 +219,19 @@ This is a board that shows work in progress, so it belongs behind a login and it
 - no tokens, vault links, message ids, agent ids, project/deployment ids, file paths, or long opaque strings.
 
 The page never renders raw report bodies. If you build your own producer, treat redaction as its job: the dashboard will display whatever you send it.
+
+## The collector: one curl, one line
+
+A full payload is not the only way in. Any tool that can run a command can post a single line to `POST /api/ingest` with the same agent token, and it appears in the **Collector** section within 15 seconds.
+
+```bash
+curl -X POST https://your-host.example/api/ingest \
+  -H "authorization: Bearer $DASH_AGENT_TOKEN" \
+  -H "content-type: application/json" \
+  -d '{"agent":"Claude Code","line":"Refactored the auth guard, tests green"}'
+```
+
+Fields: `agent` and `line` are required; `state` (`working`/`waiting`/`quiet`/`stopped`), `ts` and `cost_pct` are optional. 200 lines are kept, newest first. A status push and the collector do not interfere. [`docs/collector.md`](docs/collector.md) has the field table, the limits and a hook example.
 
 ## Pushing state
 

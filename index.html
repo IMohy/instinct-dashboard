@@ -51,6 +51,11 @@
         <span class="nav-label" data-i18n="nav.cost">Cost</span>
         <span class="nav-count" id="count-cost"></span>
       </a>
+      <a class="nav-item" href="#collector" data-section="collector">
+        <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M2 8h4l1.5-4 2 8 1.5-4h3"/></svg></span>
+        <span class="nav-label" data-i18n="nav.collector">Collector</span>
+        <span class="nav-count" id="count-collector"></span>
+      </a>
       <a class="nav-item" href="#streams" data-section="streams">
         <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M1.5 4h13M1.5 8h13M1.5 12h8"/></svg></span>
         <span class="nav-label" data-i18n="nav.streams">Work streams</span>
@@ -221,6 +226,27 @@
         </div>
       </section>
 
+      <!-- collector -->
+      <section class="view" id="view-collector" data-view="collector" hidden>
+        <div class="split split-wide">
+          <div class="card">
+            <div class="card-head">
+              <h2><span class="idx">[01]</span><span data-i18n="collectorTitle">Collector</span></h2>
+              <span class="card-hint mono" id="collector-hint"></span>
+            </div>
+            <p class="morning-lede" id="collector-lede"></p>
+            <ol class="ingest" id="ingest-list"></ol>
+          </div>
+          <div class="card">
+            <div class="card-head">
+              <h2><span class="idx">[02]</span><span data-i18n="collectorHow">This sends one event</span></h2>
+              <span class="card-hint mono">curl</span>
+            </div>
+            <pre class="curl mono" id="ingest-curl"></pre>
+          </div>
+        </div>
+      </section>
+
       <!-- streams -->
       <section class="view" id="view-streams" data-view="streams" hidden>
         <div class="split split-wide">
@@ -309,6 +335,11 @@
     <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M2 13V6M6 13V3M10 13V8M14 13V5"/></svg></span>
     <span class="tab-label" data-i18n="nav.tabCost">Cost</span>
     <span class="tab-count" id="tab-count-cost"></span>
+  </a>
+  <a class="tab" href="#collector" data-section="collector">
+    <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M2 8h4l1.5-4 2 8 1.5-4h3"/></svg></span>
+    <span class="tab-label" data-i18n="nav.tabCollector">Feed</span>
+    <span class="tab-count" id="tab-count-collector"></span>
   </a>
   <a class="tab" href="#streams" data-section="streams">
     <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M1.5 4h13M1.5 8h13M1.5 12h8"/></svg></span>

@@ -56,7 +56,8 @@ const COOKIE = 'dash_session';
 const SESSION_TTL = 30 * 24 * 3600; // seconds
 const MAX_BODY = 1024 * 1024;
 
-let state = { payload: null, received_at: null };
+let state = { payload: null, received_at: null, ingest: [] };
+const MAX_INGEST = 200;
 let store = { commands: [], paused: {} };
 const loginFails = new Map(); // ip -> { count, until }
 const commandRate = new Map(); // ip -> [timestamps]
@@ -92,7 +93,16 @@ async function loadDemo() {
     end.setHours(23, 59, 59, 999);
     parsed.usage.day_end = end.toISOString();
   }
-  state = { payload: parsed, received_at: new Date(now).toISOString() };
+  const demoIngest = [
+    ['2026-01-01T08:52:00Z', 'Claude Code', 'Refactored the auth guard, tests green', 'working', 0.4],
+    ['2026-01-01T08:31:00Z', 'Cursor', 'Split the billing module out of the API package', 'working', 0.2],
+    ['2026-01-01T07:58:00Z', 'GitHub Action', 'Nightly build passed on main', 'quiet', null],
+  ].map(([ts, agent, line, state, pct]) => {
+    const item = { ts: shiftIso(ts, delta), agent, line, state };
+    if (pct != null) item.cost_pct = pct;
+    return item;
+  });
+  state = { payload: parsed, received_at: new Date(now).toISOString(), ingest: demoIngest };
   console.log('[dashboard] DEMO mode: serving demo/status.example.json (no login, no live push)');
 }
 
@@ -110,11 +120,38 @@ async function demoGithub() {
   }
 }
 
+// One event from any tool. Only these five fields are read, everything is
+// clipped, and nothing is fetched or followed, so a rogue caller can add a line
+// to a feed but cannot reach the page's markup, its links or its state file.
+function normalizeIngest(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return { error: 'body must be an object' };
+  const agent = String(body.agent || body.who || '').trim().slice(0, 60);
+  const line = String(body.line || body.text || '').trim().slice(0, 300);
+  if (!agent) return { error: 'agent is required' };
+  if (!line) return { error: 'line is required' };
+  const when = Date.parse(body.ts);
+  const ts = Number.isFinite(when) ? new Date(when).toISOString() : new Date().toISOString();
+  const wanted = String(body.state || '').toLowerCase();
+  const event = {
+    ts,
+    agent,
+    line,
+    state: ['working', 'waiting', 'quiet', 'stopped'].includes(wanted) ? wanted : 'working',
+  };
+  const pct = Number(body.cost_pct);
+  if (Number.isFinite(pct) && pct >= 0) event.cost_pct = Math.round(pct * 100) / 100;
+  return event;
+}
+
 async function loadState() {
   try {
     const raw = await readFile(DATA_FILE, 'utf8');
     const parsed = JSON.parse(raw);
-    state = { payload: parsed.payload || null, received_at: parsed.received_at || null };
+    state = {
+      payload: parsed.payload || null,
+      received_at: parsed.received_at || null,
+      ingest: Array.isArray(parsed.ingest) ? parsed.ingest : [],
+    };
     console.log('[dashboard] loaded stored status');
   } catch (err) {
     if (err.code !== 'ENOENT') console.error('[dashboard] could not read stored status:', err.message);
@@ -477,6 +514,24 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, { ok: true, received_at: state.received_at });
   }
 
+  // ---- open collector: any tool can post one event with a single curl
+  // POST /api/ingest  { "agent": "Claude Code", "line": "Refactored the auth guard" }
+  if (pathname === '/api/ingest' && req.method === 'POST') {
+    if (!AGENT_TOKEN) return sendJson(res, 503, { error: 'agent token not set' });
+    if (bearer(req) !== AGENT_TOKEN) return sendJson(res, 401, { error: 'unauthorized' });
+    let body;
+    try {
+      body = JSON.parse(await readBody(req));
+    } catch (err) {
+      return sendJson(res, err.message === 'body too large' ? 413 : 400, { error: err.message });
+    }
+    const event = normalizeIngest(body);
+    if (event.error) return sendJson(res, 422, { error: event.error });
+    state.ingest = [event, ...(state.ingest || [])].slice(0, MAX_INGEST);
+    await saveState();
+    return sendJson(res, 200, { ok: true, event });
+  }
+
   // the agent can ask whether its last push landed, without reading the board
   if (pathname === '/api/state' && req.method === 'GET') {
     if (!AGENT_TOKEN || bearer(req) !== AGENT_TOKEN) {
@@ -557,6 +612,10 @@ const server = http.createServer(async (req, res) => {
 
   // signed in already, or DEMO where there is no login: never leave /login as a 404
   if (pathname === '/login') return redirect(res, '/');
+
+  if (pathname === '/api/ingest' && req.method === 'GET') {
+    return sendJson(res, 200, { events: state.ingest || [] });
+  }
 
   if (pathname === '/api/status' && req.method === 'GET') {
     const now = Date.now();
