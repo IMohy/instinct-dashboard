@@ -41,9 +41,12 @@ ALLOWED_LINK_HOSTS = {
     if h.strip()
 }
 
+# A stream is waiting only when its report says so, and only in the line the page
+# shows. Testing the whole body turned prose into state: "nothing was stopped"
+# and "unblocked the deploy" both matched, and the working counter read zero.
 WAITING_RE = re.compile(
-    r"(blocked|blocker|waiting on|pending approval|needs? (his|your) (decision|ok|approval)|"
-    r"awaiting|can't proceed|cannot proceed|stopped)",
+    r"^(waiting (on|for)\b|blocked (by|on)\b|blocked:|pending approval|awaiting\b|"
+    r"needs? (his|your|their) (decision|ok|approval)|can'?t proceed|cannot proceed)",
     re.IGNORECASE,
 )
 
@@ -199,13 +202,40 @@ def stream_identity(name, rules):
 
 
 def state_for(report, last_active_min):
-    if report and WAITING_RE.search(report):
+    first_line = (report or "").strip().split("\n")[0].strip()
+    if first_line and WAITING_RE.match(first_line):
         return "waiting", "waiting for a decision"
     if last_active_min is not None and last_active_min <= 12:
         return "working", "working now"
     if last_active_min is not None and last_active_min <= 60:
         return "quiet", "quiet for %d min" % int(last_active_min)
     return "quiet", "stopped"
+
+
+def usage_from_tasks(tasks, rules):
+    """Percent of the day's budget used, from the same task rows the streams use.
+
+    tasks list --with-cost reports cost_today_pct as a fraction of the daily
+    budget, so 0.08 means 8 percent. Returns None when nothing was spent, and the
+    page then shows its empty state instead of a made-up zero.
+    """
+    total = 0.0
+    rows = []
+    for task in tasks:
+        share = float(task.get("cost_today_pct") or 0)
+        if share <= 0:
+            continue
+        total += share
+        _, label = stream_identity(task.get("name"), rules)
+        rows.append({"name": label, "percent_used": min(100, round(share * 100, 2))})
+    if not rows:
+        return None
+    rows.sort(key=lambda row: row["percent_used"], reverse=True)
+    return {
+        "updated_at": to_iso(datetime.now(timezone.utc)),
+        "percent_used": min(100, round(total * 100)),
+        "streams": rows,
+    }
 
 
 def main():
@@ -362,6 +392,9 @@ def main():
         "activity": activity,
         "timeline": timeline,
     }
+    usage = usage_from_tasks(tasks, rules)
+    if usage:
+        payload["usage"] = usage
 
     with open(OUT_PATH, "w", encoding="utf-8") as fh:
         json.dump(payload, fh, ensure_ascii=False, indent=1)
