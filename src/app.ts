@@ -1,4 +1,5 @@
 import { t, setLang, getLang, detectLang, agoFromIso, pluralUnit } from './i18n';
+import { peakOf } from './signal.mjs';
 import type {
   ActivityItem,
   IngestEvent,
@@ -665,9 +666,7 @@ function renderSignal() {
     return;
   }
 
-  const max = Math.max(1, ...items.map((i) => Number(i.count) || 0));
-  const peakIdx = items.findIndex((i) => Number(i.count) === max);
-  const total = items.reduce((a, i) => a + (Number(i.count) || 0), 0);
+  const { max, index: peakIdx, total } = peakOf(items);
 
   box.innerHTML = `<div class="bars">${items.map((i, k) => {
     const v = Number(i.count) || 0;
@@ -676,7 +675,14 @@ function renderSignal() {
   }).join('')}</div>`;
 
   axis.innerHTML = items.map((i) => `<span>${esc(i.label)}</span>`).join('');
-  if (hint) hint.textContent = t('signalPeak', { total, peak: max, at: items[peakIdx].label });
+  // An idle window has no peak: every count is 0, so peakIdx is -1 and there is
+  // no label to name. Reading items[-1] here used to throw and take the whole
+  // render pass down with it, which the page showed as "Server unreachable".
+  if (hint) {
+    hint.textContent = peakIdx >= 0
+      ? t('signalPeak', { total, peak: max, at: items[peakIdx].label })
+      : '';
+  }
 }
 
 /* ---------- usage ---------- */
@@ -1354,24 +1360,37 @@ function renderNavCounts() {
 }
 
 function renderAll() {
-  renderFreshness();
-  renderKpis();
-  renderSignal();
-  renderUsage();
-  renderMorning();
-  renderCost();
-  renderIngest();
-  renderStreams();
-  renderStateSummary();
-  renderNeeds();
-  renderOverviewActivity();
-  renderTodos();
-  renderQueue(true);
-  renderActivityTable();
-  renderGithub();
-  renderPrs();
-  renderNavCounts();
-  applyAllSorts();
+  // One section that throws must not take the page down with it. A payload can
+  // arrive in a shape a single card does not expect, and before this the throw
+  // stopped every card after it, so the page looked unreachable while the API
+  // was fine.
+  const steps: Array<[string, () => void]> = [
+    ['freshness', renderFreshness],
+    ['kpis', renderKpis],
+    ['signal', renderSignal],
+    ['usage', renderUsage],
+    ['morning', renderMorning],
+    ['cost', renderCost],
+    ['ingest', renderIngest],
+    ['streams', renderStreams],
+    ['state', renderStateSummary],
+    ['needs', renderNeeds],
+    ['overview-activity', renderOverviewActivity],
+    ['todos', renderTodos],
+    ['queue', () => renderQueue(true)],
+    ['activity-table', renderActivityTable],
+    ['github', renderGithub],
+    ['prs', renderPrs],
+    ['nav-counts', renderNavCounts],
+    ['sorts', applyAllSorts],
+  ];
+  for (const [name, step] of steps) {
+    try {
+      step();
+    } catch (err) {
+      console.error(`render ${name} failed`, err);
+    }
+  }
   if (firstLoad) {
     firstLoad = false;
     document.body.classList.add('ready');
