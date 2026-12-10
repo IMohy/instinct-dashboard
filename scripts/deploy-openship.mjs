@@ -51,14 +51,17 @@ async function call(method, route, body) {
 }
 
 // 1. tarball of this folder, minus what should never ship
+//
+// The Dockerfile and .dockerignore go in the tarball on purpose. Without the
+// Dockerfile the platform falls back to its buildpack, which installs with
+// `npm install --omit=dev`, so the `prepare` script cannot find vite and the
+// build dies with exit 127. The Dockerfile is what pins the runtime and copies
+// the dist/ this script builds.
 const tarball = path.join(os.tmpdir(), `instinct-dashboard-${Date.now()}.tgz`);
 execFileSync('tar', [
   '-czf', tarball,
   '--exclude=./.git', '--exclude=./data', '--exclude=./node_modules',
-  '--exclude=./.push-token', '--exclude=./.env',
-  // OpenShip builds from its own runtime settings, and a Dockerfile in the
-  // context makes it refuse the build
-  '--exclude=./Dockerfile', '--exclude=./.dockerignore',
+  '--exclude=./.push-token', '--exclude=./.env', '--exclude=./*.log',
   '-C', root, '.',
 ]);
 const blob = readFileSync(tarball);
