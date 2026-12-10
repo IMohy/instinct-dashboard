@@ -11,7 +11,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { peakOf } from '../src/signal.mjs';
+import { peakOf, updatesSummary } from '../src/signal.mjs';
 
 const buckets = (...counts) => counts.map((count, k) => ({ label: `${k}:00`, count }));
 
@@ -58,4 +58,34 @@ test('a missing or unusable count counts as zero', () => {
 
   assert.equal(peak.total, 0);
   assert.equal(peak.index, -1);
+});
+
+test('the real peak is 0 for an empty window, and the bar scale still has its floor', () => {
+  const peak = peakOf(buckets(0, 0, 0));
+
+  assert.equal(peak.highest, 0, 'nothing happened, so there is no peak to report');
+  assert.equal(peak.max, 1, 'the bars keep their floor of 1');
+  assert.equal(peak.index, -1);
+});
+
+test('the UPDATES card says there were no updates instead of claiming a peak of 1', () => {
+  const summary = updatesSummary(buckets(0, 0, 0, 0, 0, 0, 0, 0), 8);
+
+  assert.equal(summary.empty, true);
+  assert.equal(summary.peak, 0, 'a peak of 1 here would be the scale floor, not a measurement');
+  assert.equal(summary.hours, 8);
+});
+
+test('the UPDATES card reports the real peak when the window has updates', () => {
+  const summary = updatesSummary(buckets(0, 29, 12, 0), 8);
+
+  assert.equal(summary.empty, false);
+  assert.equal(summary.peak, 29);
+});
+
+test('an empty timeline reads as empty, not as a peak', () => {
+  const summary = updatesSummary([], 8);
+
+  assert.equal(summary.empty, true);
+  assert.equal(summary.peak, 0);
 });

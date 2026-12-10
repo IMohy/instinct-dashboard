@@ -1,5 +1,5 @@
 import { t, setLang, getLang, detectLang, agoFromIso, pluralUnit } from './i18n';
-import { peakOf } from './signal.mjs';
+import { peakOf, updatesSummary } from './signal.mjs';
 import type {
   ActivityItem,
   IngestEvent,
@@ -642,12 +642,16 @@ function renderKpis() {
   const updates = counts.updates ?? 0;
   const mine = todos.filter((x) => x.owner === 'user').length;
   const lastHour = timeline.length ? Number(timeline[timeline.length - 1].count) || 0 : 0;
-  const peak = Math.max(1, ...timeline.map((i) => Number(i.count) || 0));
+  // A window with no updates has no peak. Reporting the bar scale's floor of 1
+  // as "peak 1/h" would be a number nobody produced.
+  const summary = updatesSummary(timeline, hours);
 
   setKpi('kpi-working', working, total ? working / total : 0, t('kpiWorkingSub', { working, total }));
   setKpi('kpi-waiting', waiting, total ? waiting / total : 0, t('kpiWaitingSub', { waiting, total }));
   setKpi('kpi-todos', openTodos, openTodos ? mine / openTodos : 0, t('kpiTodosSub', { mine, total: openTodos }));
-  setKpi('kpi-updates', updates, lastHour / peak, t('kpiUpdatesSub', { n: hours, peak }));
+  setKpi('kpi-updates', updates, summary.empty ? 0 : lastHour / summary.peak, summary.empty
+    ? t('kpiUpdatesSubEmpty', { n: summary.hours })
+    : t('kpiUpdatesSub', { n: summary.hours, peak: summary.peak }));
 }
 
 /* ---------- signal ---------- */
