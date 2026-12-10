@@ -1,5 +1,6 @@
 import { t, setLang, getLang, detectLang, agoFromIso, pluralUnit } from './i18n';
 import { peakOf, updatesSummary } from './signal.mjs';
+import { windowHours } from './window.mjs';
 import type {
   ActivityItem,
   IngestEvent,
@@ -916,11 +917,12 @@ function renderMorning() {
   }
   const done = morning.done ?? entries.length;
   const agents = morning.agents ?? 0;
-  lede.textContent = t('morningLede', {
-    agents: String(agents),
-    n: String(done),
-    hours: String(Math.max(1, Math.round(morning.hours ?? 0))),
-  });
+  // A window shorter than an hour is not "1 hour": say so instead of rounding
+  // it up to a span nobody measured.
+  const span = windowHours(morning.hours ?? 0);
+  lede.textContent = span.underHour
+    ? t('morningLedeShort', { agents: String(agents), n: String(done) })
+    : t('morningLede', { agents: String(agents), n: String(done), hours: String(span.hours) });
   if (!entries.length) {
     list.innerHTML = `<li class="morning-empty">${doodleEmpty(t('morningNone'), 'loop')}</li>`;
     return;
